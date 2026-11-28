@@ -176,6 +176,13 @@ function ReservationVersion({
   )
 }
 
+type HistorySubsidiesResponse = {
+  months: {
+    jalali_month: string
+    status: 'دریافت یارانه' | 'پرداخت آزاد' | 'بدون سفارش'
+  }[]
+}
+
 type MonthGroup = {
   key: number
   label: string
@@ -304,6 +311,7 @@ function MonthlyMetric({
 
 export default function HistoryPage() {
   const [reservations, setReservations] = useState<Reservation[]>([])
+  const [subsidyStatuses, setSubsidyStatuses] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [exporting, setExporting] = useState(false)
@@ -320,6 +328,24 @@ export default function HistoryPage() {
       })
       .finally(() => {
         if (active) setLoading(false)
+      })
+
+    api<HistorySubsidiesResponse>('/reservations/history-subsidies')
+      .then((data) => {
+        if (!active) return
+
+        setSubsidyStatuses(
+          Object.fromEntries(
+            data.months.map((month) => [
+              month.jalali_month,
+              month.status,
+            ]),
+          ),
+        )
+      })
+      .catch(() => {
+        // Subsidy status is supplementary information.
+        // Reservation history remains available if this API fails.
       })
 
     return () => {
@@ -428,6 +454,28 @@ export default function HistoryPage() {
                     <h2 className="m-0 text-lg font-bold text-ink">
                       {month.label}
                     </h2>
+                    {(() => {
+                      const year = Math.floor(month.key / 100)
+                      const monthNumber = month.key % 100
+                      const monthId = `${year}-${String(monthNumber).padStart(2, '0')}`
+                      const status = subsidyStatuses[monthId]
+
+                      if (!status) return null
+
+                      return (
+                        <span
+                          className={`mt-2 inline-flex rounded-lg border border-line px-2.5 py-1 text-xs font-semibold ${
+                            status === 'دریافت یارانه'
+                              ? 'text-positive'
+                              : status === 'پرداخت آزاد'
+                                ? 'text-accent'
+                                : 'text-muted'
+                          }`}
+                        >
+                          {status}
+                        </span>
+                      )
+                    })()}
                     <p className="mt-1 mb-0 text-xs text-muted">
                       {formatNumber(
                         month.reservations.filter(

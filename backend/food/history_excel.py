@@ -134,6 +134,7 @@ def export_full_history(queryset, person_id):
             'مبلغ نوشیدنی (تومان)',
             'جمع مخلفات (تومان)',
             'جمع کل (تومان)',
+            'وضعیت سوبسید',
         ]
     )
 
@@ -287,6 +288,22 @@ def export_full_history(queryset, person_id):
                     ]
                 )
 
+    from core.models import Profile
+    from food.history_subsidy import history_subsidy_statuses
+
+    profile = Profile.objects.filter(
+        user=reservations[0].user
+    ).first()
+
+    if profile is None:
+        raise ValidationError({
+            'profile': 'پروفایل کاربر یافت نشد.'
+        })
+
+    subsidy_statuses = history_subsidy_statuses(
+        reservations, profile
+    )
+
     for month in sorted(monthly, reverse=True):
         totals = monthly[month]
         summary.append(
@@ -300,10 +317,11 @@ def export_full_history(queryset, person_id):
                 totals['drink_amount'],
                 totals['side_amount'] + totals['drink_amount'],
                 totals['total'],
+                subsidy_statuses[month],
             ]
         )
 
-    style_sheet(summary, [18, 18, 18, 18, 25, 26, 26, 26, 25])
+    style_sheet(summary, [18, 18, 18, 18, 25, 26, 26, 26, 25, 22])
     style_sheet(
         details,
         [18, 16, 27, 19, 20, 18, 27, 13, 25, 25, 25],

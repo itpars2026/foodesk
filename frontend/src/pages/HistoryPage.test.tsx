@@ -35,6 +35,9 @@ function mockHistory(reservations: Reservation[]) {
     http.get('*/api/v1/reservations', () =>
       HttpResponse.json(reservations),
     ),
+    http.get('*/api/v1/reservations/history-subsidies', () =>
+      HttpResponse.json({ months: [] }),
+    ),
   )
 }
 
@@ -204,4 +207,78 @@ describe('HistoryPage reservation snapshots', () => {
       within(cancellation).queryByText('بدون پیش‌غذا و نوشیدنی'),
     ).not.toBeInTheDocument()
   })
+  it.each([
+    ['دریافت یارانه', 'دریافت یارانه'],
+    ['پرداخت آزاد', 'پرداخت آزاد'],
+    ['بدون سفارش', 'بدون سفارش'],
+  ])('displays monthly subsidy status: %s', async (_case, status) => {
+    const cancelled = status === 'بدون سفارش'
+
+    const item: ReservationItem = {
+      ...baseItem,
+      is_cancelled: cancelled,
+      total_price: cancelled ? 0 : 200_000,
+    }
+
+    mockHistory([{
+      id: 700,
+      menu: 101,
+      menu_date: '2026-11-12',
+      food_name: 'غذای آزمایشی',
+      status: cancelled ? 'can' : 'res',
+      current_item: item,
+      history: [item],
+      total_price: cancelled ? 0 : 200_000,
+    }])
+
+    server.use(
+      http.get('*/api/v1/reservations/history-subsidies', () =>
+        HttpResponse.json({
+          months: [{
+            jalali_month: '1405-08',
+            status,
+          }],
+        }),
+      ),
+    )
+
+    render(<HistoryPage />)
+
+    expect(
+      await screen.findByText(status),
+    ).toBeInTheDocument()
+  })
+
+  it('keeps reservation history visible when subsidy API fails', async () => {
+    mockHistory([{
+      id: 701,
+      menu: 101,
+      menu_date: '2026-11-12',
+      food_name: 'غذای آزمایشی',
+      status: 'res',
+      current_item: baseItem,
+      history: [baseItem],
+      total_price: 200_000,
+    }])
+
+    server.use(
+      http.get('*/api/v1/reservations/history-subsidies', () =>
+        HttpResponse.json(
+          { detail: 'Service unavailable' },
+          { status: 503 },
+        ),
+      ),
+    )
+
+    render(<HistoryPage />)
+
+    expect(
+      await screen.findByText('غذای آزمایشی'),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.queryByText('دریافت یارانه'),
+    ).not.toBeInTheDocument()
+  })
+
 })
