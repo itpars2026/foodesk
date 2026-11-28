@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Save } from 'lucide-react'
 
 import { getSubsidyPreferences, updateSubsidyPreference } from '../api/endpoints'
@@ -34,6 +34,8 @@ export default function SubsidyPreferencesPanel() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [savingKey, setSavingKey] = useState<string | null>(null)
+  const [pendingMonth, setPendingMonth] = useState<SubsidyPreferenceMonth | null>(null)
+  const dialogRef = useRef<HTMLDialogElement>(null)
   const [error, setError] = useState('')
   const [successKey, setSuccessKey] = useState<string | null>(null)
 
@@ -55,6 +57,17 @@ export default function SubsidyPreferencesPanel() {
     return () => { active = false }
   }, [])
 
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+
+    if (pendingMonth && !dialog.open) {
+      dialog.showModal()
+    } else if (!pendingMonth && dialog.open) {
+      dialog.close()
+    }
+  }, [pendingMonth])
+
   async function saveMonth(month: SubsidyPreferenceMonth) {
     const key = monthKey(month)
     if (savingKey !== null || !month.can_change || choices[key] === month.receive_subsidy) return
@@ -71,6 +84,7 @@ export default function SubsidyPreferencesPanel() {
       setMonths((current) => current.map((item) => monthKey(item) === key ? updated : item))
       setChoices((current) => ({ ...current, [key]: updated.receive_subsidy }))
       setSuccessKey(key)
+      setPendingMonth(null)
     } catch (reason) {
       setError(getApiMessage(reason))
       // Backend is authoritative after the deadline; reload on next accordion opening.
@@ -127,7 +141,10 @@ export default function SubsidyPreferencesPanel() {
                 <button
                   type="button"
                   disabled={!month.can_change || !changed || busy}
-                  onClick={() => void saveMonth(month)}
+                  onClick={() => {
+                    setError('')
+                    setPendingMonth(month)
+                  }}
                   className="inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-lg bg-accent px-4 text-sm font-semibold text-[var(--accent-contrast)] disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Save aria-hidden="true" size={16} />
@@ -139,7 +156,79 @@ export default function SubsidyPreferencesPanel() {
           )
         })}
       </div>
-      {error && <p role="alert" className="mt-4 text-sm text-negative">{error}</p>}
+      <dialog
+        ref={dialogRef}
+        aria-labelledby="subsidy-confirm-title"
+        aria-describedby="subsidy-confirm-description"
+        onCancel={(event) => {
+          if (savingKey !== null) event.preventDefault()
+        }}
+        onClose={() => {
+          if (savingKey === null) {
+            setPendingMonth(null)
+            setError('')
+          }
+        }}
+        className="fixed inset-0 m-auto w-[calc(100%-32px)] max-w-[440px] rounded-2xl border border-line bg-surface p-5 text-ink shadow-2xl backdrop:bg-black/50 sm:p-6"
+        dir="rtl"
+      >
+        {pendingMonth && (
+          <div className="space-y-4">
+            <h2 id="subsidy-confirm-title" className="text-lg font-bold">
+              تأیید تغییر وضعیت یارانه
+            </h2>
+            <p id="subsidy-confirm-description" className="text-sm leading-7 text-muted">
+              آیا از تغییر وضعیت یارانه غذا برای این ماه اطمینان دارید؟
+            </p>
+
+            <div className="space-y-3 rounded-xl border border-line bg-raised/50 p-4 text-sm">
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted">ماه</span>
+                <strong>
+                  {monthNames[pendingMonth.jalali_month - 1]}{' '}
+                  {pendingMonth.jalali_year.toLocaleString('fa-IR', { useGrouping: false })}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted">وضعیت فعلی</span>
+                <strong>
+                  {pendingMonth.receive_subsidy ? 'دریافت یارانه' : 'پرداخت آزاد'}
+                </strong>
+              </div>
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-muted">وضعیت جدید</span>
+                <strong>
+                  {choices[monthKey(pendingMonth)] ? 'دریافت یارانه' : 'پرداخت آزاد'}
+                </strong>
+              </div>
+            </div>
+
+            {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+
+            <div className="flex flex-wrap justify-end gap-3">
+              <button
+                type="button"
+                disabled={savingKey !== null}
+                onClick={() => setPendingMonth(null)}
+                className="min-h-10 rounded-lg border border-line px-4 text-sm font-semibold disabled:opacity-50"
+              >
+                انصراف
+              </button>
+              <button
+                type="button"
+                disabled={savingKey !== null}
+                onClick={() => void saveMonth(pendingMonth)}
+                className="min-h-10 rounded-lg bg-accent px-4 text-sm font-semibold text-[var(--accent-contrast)] disabled:opacity-50"
+              >
+                {savingKey !== null ? 'در حال ذخیره…' : 'تأیید و ذخیره'}
+              </button>
+            </div>
+          </div>
+        )}
+      </dialog>
+      {error && !pendingMonth && (
+        <p role="alert" className="mt-4 text-sm text-negative">{error}</p>
+      )}
     </div>
   )
 }
