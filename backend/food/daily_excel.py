@@ -2,6 +2,12 @@
 
 from django.db.models import Prefetch
 from django.http import HttpResponse
+from django.utils import timezone
+
+import jdatetime
+
+from core.models import MonthlySubsidyPreference, Profile
+from core.subsidy import jalali_month_bounds, subsidy_deadline
 
 from collections import defaultdict
 from io import BytesIO
@@ -20,6 +26,14 @@ def safe_label(value):
     """Make database-sourced text safe when saved as an Excel value."""
     text = str(value or '')
     return "'" + text if text.lstrip().startswith(('=', '+', '-', '@')) else text
+
+
+def excel_personnel_number(value):
+    text = str(value or '')
+    # Excel stores numeric values with at most 15 significant digits.
+    if text.isascii() and text.isdecimal() and len(text) <= 15:
+        return int(text)
+    return safe_label(text)
 
 
 def key_sort(value):
@@ -118,6 +132,7 @@ def export_daily_excel(start_date, end_date):
     details.title = 'جزئیات رزرو'
     orders = workbook.create_sheet('سفارش')
     delivery = workbook.create_sheet('تحویل ساختمان‌ها')
+    subsidy_sheet = workbook.create_sheet('وضعیت سوبسید')
 
     # Product-name columns contain quantities only, not numbered slots.
     details.append(
@@ -137,7 +152,7 @@ def export_daily_excel(start_date, end_date):
             [
                 format_jalali_date(r['date']),
                 r['building'],
-                r['personnel'],
+                excel_personnel_number(r['personnel']),
                 r['department'],
                 safe_label(r['food']),
                 r['quantity'],
@@ -193,7 +208,114 @@ def export_daily_excel(start_date, end_date):
             ]
         )
 
-    format_sheet(details, text_columns=(1, 2, 3, 4))
+    # Subsidy sheet: all historical Jalali months through the latest
+    # locked month, including months without reservations.
+    subsidy_sheet.append([
+        'کد پرسنلی',
+        'ماه شمسی',
+        'وضعیت سوبسید',
+    ])
+
+    now = timezone.localtime(
+        timezone.now(),
+        timezone.get_default_timezone(),
+    )
+    today = jdatetime.date.fromgregorian(date=now.date())
+
+    latest_year, latest_month = today.year, today.month
+    if now < subsidy_deadline(latest_year, latest_month):
+        if latest_month == 1:
+            latest_year, latest_month = latest_year - 1, 12
+        else:
+            latest_month -= 1
+
+    def month_index(year, month):
+        return year * 12 + month - 1
+
+    latest_index = month_index(latest_year, latest_month)
+    _, latest_day = jalali_month_bounds(latest_year, latest_month)
+
+    employees = list(
+        Profile.objects.filter(
+            user__is_active=True,
+            user__is_superuser=False,
+        ).values_list('pk', 'personnel_number', 'user_id')
+    )
+    employees.sort(key=lambda row: key_sort(row[1]))
+
+    profile_ids = [profile_id for profile_id, _, _ in employees]
+    user_ids = [user_id for _, _, user_id in employees]
+
+    preferences = {}
+    historical_months = set()
+
+    for profile_id, year, month, enabled in (
+        MonthlySubsidyPreference.objects.filter(
+            profile_id__in=profile_ids,
+            jalali_year__lte=latest_year,
+        ).values_list(
+            'profile_id',
+            'jalali_year',
+            'jalali_month',
+            'receive_subsidy',
+        ).iterator()
+    ):
+        index = month_index(year, month)
+        if index <= latest_index:
+            preferences[(profile_id, year, month)] = enabled
+            historical_months.add(index)
+
+    ordered_users_by_month = defaultdict(set)
+
+    reservation_rows = (
+        Reservation.objects.filter(
+            user_id__in=user_ids,
+            status=Reservation.Status.RESERVED,
+            menu__date__lte=latest_day,
+            items__is_current=True,
+            items__is_cancelled=False,
+        )
+        .values_list('user_id', 'menu__date')
+        .distinct()
+    )
+
+    for user_id, service_date in reservation_rows.iterator():
+        jalali_date = jdatetime.date.fromgregorian(
+            date=service_date,
+        )
+        year, month = jalali_date.year, jalali_date.month
+        index = month_index(year, month)
+
+        historical_months.add(index)
+        ordered_users_by_month[(year, month)].add(user_id)
+
+    if historical_months:
+        first_index = min(historical_months)
+
+        for index in range(latest_index, first_index - 1, -1):
+            year, month_zero = divmod(index, 12)
+            month = month_zero + 1
+
+            ordered_user_ids = ordered_users_by_month.get(
+                (year, month), set()
+            )
+
+            for profile_id, personnel, user_id in employees:
+                if user_id not in ordered_user_ids:
+                    status = 'بدون سفارش'
+                elif preferences.get((profile_id, year, month), True):
+                    status = 'دریافت یارانه'
+                else:
+                    status = 'پرداخت آزاد'
+
+                subsidy_sheet.append([
+                    excel_personnel_number(personnel),
+                    f'{year:04d}/{month:02d}',
+                    status,
+                ])
+
+    format_sheet(subsidy_sheet, text_columns=(2,))
+    format_sheet(details, text_columns=(1, 2, 4))
     format_sheet(orders, text_columns=(1,))
     format_sheet(delivery, text_columns=(1, 2))
     output = BytesIO()
