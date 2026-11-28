@@ -17,21 +17,20 @@ class SubsidyDeadlineTests(TestCase):
             self.assertNotEqual(jdatetime.date.fromgregorian(date=last + timedelta(days=1)).month, month)
 
     @override_settings(MONTHLY_SUBSIDY_CUTOFF_DAY=20)
-    def test_deadline_is_day_20_or_previous_working_day(self):
+    def test_deadline_is_day_20_even_on_friday(self):
         year, month = 1405, 9
         deadline = subsidy_deadline(year, month)
         expected = jdatetime.date(year, month, 20).togregorian()
-        while expected.weekday() == 4:
-            expected -= timedelta(days=1)
+        self.assertEqual(expected.weekday(), 4)
         self.assertEqual(deadline.date(), expected)
-        self.assertEqual(deadline.hour, 10)
+        self.assertEqual((deadline.hour, deadline.minute), (10, 0))
 
-    def test_registered_holiday_moves_deadline_back(self):
+
+    def test_registered_holiday_does_not_move_deadline(self):
         year, month = 1405, 9
-        prior = subsidy_deadline(year, month)
-        Holiday.objects.create(date=prior.date(), description='آزمون تعطیلی')
-        changed = subsidy_deadline(year, month)
-        self.assertLess(changed, prior)
+        deadline = subsidy_deadline(year, month)
+        Holiday.objects.create(date=deadline.date(), description='آزمون تعطیلی')
+        self.assertEqual(subsidy_deadline(year, month), deadline)
 
     def test_cutoff_exactly_at_ten_is_closed(self):
         year, month = 1405, 9

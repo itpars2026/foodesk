@@ -8,7 +8,6 @@ import jdatetime
 
 from core.models import MonthlySubsidyPreference
 from core.validators import validate_subsidy_change
-from food.services import is_working_day
 
 
 def jalali_month_bounds(year: int, month: int):
@@ -24,9 +23,6 @@ def subsidy_deadline(year: int, month: int, cutoff_hour: int = 10):
     if not 0 <= cutoff_hour <= 23:
         raise ValueError('Invalid cutoff hour')
     deadline_day = jdatetime.date(year, month, settings.MONTHLY_SUBSIDY_CUTOFF_DAY).togregorian()
-
-    while not is_working_day(deadline_day):
-        deadline_day -= timedelta(days=1)
 
     return timezone.make_aware(
         datetime.combine(deadline_day, time(hour=cutoff_hour)),

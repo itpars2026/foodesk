@@ -43,16 +43,15 @@ class SubsidyPreferenceApiTests(TestCase):
         self.assertEqual(response.status_code, 200)
 
         year, month = current_and_next_jalali_month()[1]
-        with patch('core.subsidy.is_working_day', return_value=True):
-            response = self.client.patch(
-                self.url,
-                {
-                    'jalali_year': year,
-                    'jalali_month': month,
-                    'receive_subsidy': False,
-                },
-                content_type='application/json',
-            )
+        response = self.client.patch(
+            self.url,
+            {
+                'jalali_year': year,
+                'jalali_month': month,
+                'receive_subsidy': False,
+            },
+            content_type='application/json',
+        )
 
         self.assertEqual(response.status_code, 200, response.content)
         self.assertFalse(effective_subsidy(self.other_profile, year, month))
@@ -147,8 +146,7 @@ class SubsidyPreferenceApiTests(TestCase):
     def test_deadline_is_day_20_of_same_jalali_month(self):
         import jdatetime
 
-        with patch('core.subsidy.is_working_day', return_value=True):
-            deadline = subsidy_deadline(1405, 9)
+        deadline = subsidy_deadline(1405, 9)
 
         expected = jdatetime.date(1405, 9, 20).togregorian()
         self.assertEqual(deadline.date(), expected)
@@ -158,8 +156,7 @@ class SubsidyPreferenceApiTests(TestCase):
     def test_deadline_respects_configured_day(self):
         import jdatetime
 
-        with patch('core.subsidy.is_working_day', return_value=True):
-            deadline = subsidy_deadline(1405, 9)
+        deadline = subsidy_deadline(1405, 9)
 
         self.assertEqual(
             deadline.date(),
@@ -167,69 +164,28 @@ class SubsidyPreferenceApiTests(TestCase):
         )
 
     @override_settings(MONTHLY_SUBSIDY_CUTOFF_DAY=20)
-    def test_nonworking_cutoff_moves_to_previous_working_day(self):
+    def test_day_20_is_not_moved_to_previous_working_day(self):
         import jdatetime
 
-        cutoff = jdatetime.date(1405, 9, 20).togregorian()
-        previous_day = cutoff - timedelta(days=1)
-
-        with patch(
-            'core.subsidy.is_working_day',
-            side_effect=lambda day: day != cutoff,
-        ):
-            deadline = subsidy_deadline(1405, 9)
-
-        self.assertEqual(deadline.date(), previous_day)
+        expected = jdatetime.date(1405, 9, 20).togregorian()
+        self.assertEqual(subsidy_deadline(1405, 9).date(), expected)
 
     @override_settings(MONTHLY_SUBSIDY_CUTOFF_DAY=20)
-    def test_friday_cutoff_moves_to_thursday(self):
+    def test_friday_cutoff_remains_friday(self):
         import jdatetime
 
-        # Find a Jalali month whose 20th day is Friday.
-        matching = None
-        for year in (1405, 1406, 1407):
-            for month in range(1, 13):
-                day = jdatetime.date(year, month, 20).togregorian()
-                if day.weekday() == 4:
-                    matching = (year, month, day)
-                    break
-            if matching:
-                break
-
-        self.assertIsNotNone(matching)
-        year, month, friday = matching
-
-        deadline = subsidy_deadline(year, month)
-
-        self.assertEqual(
-            deadline.date(),
-            friday - timedelta(days=1),
-        )
+        expected = jdatetime.date(1405, 9, 20).togregorian()
+        self.assertEqual(expected.weekday(), 4)
+        self.assertEqual(subsidy_deadline(1405, 9).date(), expected)
 
     @override_settings(MONTHLY_SUBSIDY_CUTOFF_DAY=20)
-    def test_official_holiday_moves_cutoff_back(self):
+    def test_official_holiday_does_not_move_cutoff(self):
         import jdatetime
-
         from food.models import Holiday
 
-        # Select a month whose 20th is a working weekday.
-        year = 1405
-        month = next(m for m in range(1, 13) if jdatetime.date(year, m, 20).togregorian().weekday() != 4)
-
-        cutoff = jdatetime.date(year, month, 20).togregorian()
-
-        Holiday.objects.create(
-            date=cutoff,
-            description='Test holiday',
-        )
-
-        deadline = subsidy_deadline(year, month)
-        expected = cutoff - timedelta(days=1)
-
-        while expected.weekday() == 4:
-            expected -= timedelta(days=1)
-
-        self.assertEqual(deadline.date(), expected)
+        expected = jdatetime.date(1405, 9, 20).togregorian()
+        Holiday.objects.create(date=expected, description='Test holiday')
+        self.assertEqual(subsidy_deadline(1405, 9).date(), expected)
 
     def test_user_must_change_initial_password(self):
         self.user.must_change_password = True
