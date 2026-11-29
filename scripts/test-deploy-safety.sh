@@ -55,4 +55,6 @@ check_rejected \
     DEPLOY_DRY_RUN=1 \
     bash scripts/deploy-ghcr.sh invalid-sha
 
+python3 scripts/test-deploy-rollback.py
+
 echo "DEPLOY_SAFETY_TESTS=SUCCESS"
