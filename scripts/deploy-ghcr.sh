@@ -170,6 +170,20 @@ if [[ "$IMAGE_SOURCE" == registry ]]; then
   if [[ "$DEPLOY_DRY_RUN" == 1 ]]; then
     echo "=== CHECK VERIFIED RELEASE (NO LOAD) ==="
     bash scripts/release/load-release.sh "$SHA" check
+
+    echo "=== VERIFY COMPOSE CONFIG ==="
+    docker compose config --quiet
+
+    echo "=== VERIFY DATABASE HEALTH ==="
+    test "$(docker inspect -f '{{.State.Health.Status}}' db)" = healthy
+
+    echo "=== REGISTRY DRY-RUN COMPLETED ==="
+    echo "Release: $SHA"
+    echo "Verified archives: YES"
+    echo "Docker images loaded: NO"
+    echo "Target-image migration checks: NOT RUN"
+    echo "Production containers replaced: NO"
+    exit 0
   else
     echo "=== LOAD VERIFIED RELEASE IMAGES ==="
     bash scripts/release/load-release.sh "$SHA" load
