@@ -1,0 +1,36 @@
+
+name: Tailscale Production OIDC Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test-production-oidc:
+    name: Verify Production OIDC
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 10
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Connect using Production OIDC
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_DEPLOY_CLIENT_ID }}
+          audience: ${{ secrets.TS_DEPLOY_AUDIENCE }}
+          tags: tag:foodesk-ci
+          ping: 100.124.173.20
+
+      - name: Verify VPN
+        shell: bash
+        run: |
+          set -euo pipefail
+          tailscale status
+          tailscale ip -4
+          echo "PRODUCTION_OIDC_OK"
