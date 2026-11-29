@@ -12,6 +12,7 @@ import {
 import type { Profile, ProfileOption, ProfileOptions } from '../api/types'
 import { api } from '../api/client'
 import type { User } from '../api/types'
+import { useBranding } from '../app/branding'
 import SubsidyPreferencesPanel from '../components/SubsidyPreferencesPanel'
 import { getApiMessage } from '../utils/errors'
 import { isNumericOnlyPassword } from '../utils/password'
@@ -67,6 +68,8 @@ function ProfileSelect({
 }
 
 export default function ProfilePage() {
+  const { features } = useBranding()
+  const subsidyEnabled = features.monthly_subsidy_enabled
   const [profile, setProfile] = useState<Profile | null>(null)
   const [canCreateEmployee, setCanCreateEmployee] = useState(false)
   const [options, setOptions] = useState<ProfileOptions | null>(null)
@@ -379,6 +382,7 @@ export default function ProfilePage() {
         )}
       </article>
 
+      {subsidyEnabled && (
       <article className="overflow-hidden rounded-xl border border-line bg-surface">
         <h2 className="m-0">
           <button
@@ -401,6 +405,8 @@ export default function ProfilePage() {
           </div>
         )}
       </article>
+
+      )}
 
       <article className="overflow-hidden rounded-xl border border-line bg-surface">
         <h2 className="m-0">

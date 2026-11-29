@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Download } from 'lucide-react'
 
 import { api, apiClient } from '../api/client'
+import { useBranding } from '../app/branding'
 import type { Reservation, ReservationItem } from '../api/types'
 import EmptyState from '../components/ui/EmptyState'
 import ErrorMessage from '../components/ui/ErrorMessage'
@@ -310,6 +311,8 @@ function MonthlyMetric({
 }
 
 export default function HistoryPage() {
+  const { features } = useBranding()
+  const subsidyEnabled = features.monthly_subsidy_enabled
   const [reservations, setReservations] = useState<Reservation[]>([])
   const [subsidyStatuses, setSubsidyStatuses] = useState<Record<string, string>>({})
   const [loading, setLoading] = useState(true)
@@ -330,6 +333,18 @@ export default function HistoryPage() {
         if (active) setLoading(false)
       })
 
+    return () => {
+      active = false
+    }
+  }, [])
+
+  useEffect(() => {
+    if (!subsidyEnabled) {
+      return
+    }
+
+    let active = true
+
     api<HistorySubsidiesResponse>('/reservations/history-subsidies')
       .then((data) => {
         if (!active) return
@@ -344,14 +359,14 @@ export default function HistoryPage() {
         )
       })
       .catch(() => {
-        // Subsidy status is supplementary information.
-        // Reservation history remains available if this API fails.
+        // Reservation history remains available if subsidy status fails.
+        if (active) setSubsidyStatuses({})
       })
 
     return () => {
       active = false
     }
-  }, [])
+  }, [subsidyEnabled])
 
   async function downloadHistory() {
     if (exporting) return
@@ -458,7 +473,7 @@ export default function HistoryPage() {
                       const year = Math.floor(month.key / 100)
                       const monthNumber = month.key % 100
                       const monthId = `${year}-${String(monthNumber).padStart(2, '0')}`
-                      const status = subsidyStatuses[monthId]
+                      const status = subsidyEnabled ? subsidyStatuses[monthId] : undefined
 
                       if (!status) return null
 

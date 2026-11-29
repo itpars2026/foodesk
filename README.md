@@ -114,7 +114,30 @@ Reservation cutoff configuration:
 DOCKER_COMPOSE_RESERVATION_CUTOFF_HOUR=10
 ```
 
-Compose maps this variable to the backend's `RESERVATION_CUTOFF_HOUR`. It must be an integer from **0 through 23**. Reservations close at the configured hour on the **last working day before** the service date in the `Asia/Tehran` time zone. Thursdays, Fridays, and configured official holidays are non-working days; under the confirmed policy, the normal Saturday deadline is Wednesday at the cutoff hour. Recreate the backend container after changing its environment.
+Compose maps this variable to the backend's `RESERVATION_CUTOFF_HOUR`. It must be an integer from **0 through 23**. Reservations close at the configured hour on the **last working day before** the service date in the `Asia/Tehran` time zone. Thursday is a working day; Friday and configured official holidays are non-working days. The normal Saturday reservation deadline is Thursday at the configured cutoff hour. Recreate the backend container after changing its environment.
+
+### Monthly subsidy feature flag
+
+Monthly subsidy is disabled by default.
+
+```dotenv
+DOCKER_COMPOSE_MONTHLY_SUBSIDY_ENABLED=false
+DOCKER_COMPOSE_MONTHLY_SUBSIDY_CUTOFF_DAY=20
+```
+
+Docker Compose passes these values to Django as
+`MONTHLY_SUBSIDY_ENABLED` and `MONTHLY_SUBSIDY_CUTOFF_DAY`.
+
+- `false`: Hides subsidy UI, disables subsidy-specific APIs
+  with HTTP 404, and omits subsidy data from Excel exports.
+- `true`: Enables subsidy UI, APIs, and Excel outputs.
+- Disabling the feature does not delete stored subsidy preferences.
+- The subsidy selection deadline is the 20th day of each
+  Jalali month at 10:00 Asia/Tehran, including holidays.
+
+Changing the flag requires recreating the backend container,
+not rebuilding the image. Refresh the frontend page after
+changing the flag.
 
 Compose mounts `secrets/django_secret_key.txt` and `secrets/postgres_password.txt` under `/run/secrets` in relevant containers. These files must be protected and excluded from Git. Docker Compose secrets do **not** encrypt their source files at rest.
 

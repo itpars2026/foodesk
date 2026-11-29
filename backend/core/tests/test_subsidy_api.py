@@ -17,6 +17,7 @@ from core.subsidy import (
 )
 
 
+@override_settings(MONTHLY_SUBSIDY_ENABLED=True)
 class SubsidyPreferenceApiTests(TestCase):
     @classmethod
     def setUpTestData(cls):

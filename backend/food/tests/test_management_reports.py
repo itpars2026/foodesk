@@ -1,5 +1,5 @@
 from django.contrib.auth.models import Group, Permission
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from datetime import date
@@ -325,6 +325,7 @@ class ManagementReportTests(TestCase):
 
         workbook.close()
 
+    @override_settings(MONTHLY_SUBSIDY_ENABLED=True)
     def test_excel_export_sorting_multiselect_and_snapshots(self):
         from io import BytesIO
 
@@ -553,6 +554,7 @@ class ManagementReportTests(TestCase):
 
         workbook.close()
 
+    @override_settings(MONTHLY_SUBSIDY_ENABLED=True)
     def test_excel_delivery_groups_two_character_building_prefix_and_keeps_unordered_catalog(self):
         from io import BytesIO
 
@@ -866,6 +868,7 @@ class ManagementReportTests(TestCase):
 
         self.assertEqual(response.status_code, 403)
 
+    @override_settings(MONTHLY_SUBSIDY_ENABLED=True)
     def test_excel_export_requires_explicit_report_permission(self):
         from io import BytesIO
 

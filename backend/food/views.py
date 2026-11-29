@@ -6,6 +6,7 @@ from rest_framework.response import Response
 
 from django.conf import settings
 from django.db.models import Prefetch
+from django.http import Http404
 from django.utils.dateparse import parse_date
 
 from typing import ClassVar
@@ -119,6 +120,9 @@ class ReservationViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='history-subsidies')
     def history_subsidies(self, request):
+        if not settings.MONTHLY_SUBSIDY_ENABLED:
+            raise Http404
+
         from core.models import Profile
         from food.history_subsidy import history_subsidy_statuses
 

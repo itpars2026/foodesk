@@ -5,9 +5,11 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
+from django.conf import settings
 from django.contrib.auth import login as auth_login, logout as auth_logout, update_session_auth_hash
 from django.contrib.auth.models import Group, Permission
 from django.db.models import Q
+from django.http import Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -70,6 +72,7 @@ class ConfigViewSet(viewsets.ViewSet):
                 'site_description': serializers.CharField(),
                 'logo_url': serializers.URLField(allow_null=True),
                 'favicon_url': serializers.URLField(allow_null=True),
+                'features': serializers.DictField(child=serializers.BooleanField()),
             },
         )
     )
@@ -84,6 +87,7 @@ class ConfigViewSet(viewsets.ViewSet):
                     'site_description': 'سامانه رزرو غذای سازمانی',
                     'logo_url': None,
                     'favicon_url': None,
+                    'features': {'monthly_subsidy_enabled': settings.MONTHLY_SUBSIDY_ENABLED},
                 }
             )
 
@@ -94,6 +98,7 @@ class ConfigViewSet(viewsets.ViewSet):
                 'site_description': config.site_description,
                 'logo_url': config.logo.url if config.logo else None,
                 'favicon_url': config.favicon.url if config.favicon else None,
+                'features': {'monthly_subsidy_enabled': settings.MONTHLY_SUBSIDY_ENABLED},
             }
         )
 
@@ -210,6 +215,9 @@ class AuthViewSet(viewsets.GenericViewSet):
         ],
     )
     def subsidy_preferences(self, request):
+        if not settings.MONTHLY_SUBSIDY_ENABLED:
+            raise Http404
+
         profile = get_object_or_404(Profile, user=request.user)
 
         if request.method == 'GET':

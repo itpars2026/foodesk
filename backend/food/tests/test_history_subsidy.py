@@ -1,6 +1,6 @@
 """Tests for personal subsidy history API and Excel export."""
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from io import BytesIO
@@ -19,6 +19,7 @@ from food.models import (
 )
 
 
+@override_settings(MONTHLY_SUBSIDY_ENABLED=True)
 class PersonalHistorySubsidyTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -156,6 +157,61 @@ class PersonalHistorySubsidyTests(TestCase):
         actual = {row[0]: row[9] for row in list(sheet.values)[1:]}
 
         self.assertEqual(actual, expected)
+        workbook.close()
+
+    @override_settings(MONTHLY_SUBSIDY_ENABLED=False)
+    def test_disabled_flag_hides_excel_subsidy_and_preserves_data(self):
+        before = list(
+            MonthlySubsidyPreference.objects.order_by('pk').values_list(
+                'pk',
+                'profile_id',
+                'jalali_year',
+                'jalali_month',
+                'receive_subsidy',
+            )
+        )
+
+        response = self.client.get(reverse('reservation-history-export'))
+        self.assertEqual(response.status_code, 200, response.content)
+
+        workbook = load_workbook(BytesIO(response.content))
+
+        self.assertEqual(
+            workbook.sheetnames,
+            ['خلاصه ماهانه', 'جزئیات رزروها', 'تاریخچه ویرایش‌ها'],  # noqa: RUF001
+        )
+
+        summary = workbook['خلاصه ماهانه']
+        self.assertEqual(summary.max_column, 9)
+        self.assertEqual(summary.cell(1, 9).value, 'جمع کل (تومان)')
+
+        self.assertEqual(summary.max_row, 4)
+        self.assertEqual(
+            [row[0] for row in list(summary.values)[1:]],
+            ['1405/09', '1405/08', '1405/07'],
+        )
+
+        self.assertNotIn(
+            'وضعیت سوبسید',
+            [cell.value for cell in summary[1]],
+        )
+
+        self.assertGreater(
+            workbook['جزئیات رزروها'].max_row,
+            1,
+        )
+
+        after = list(
+            MonthlySubsidyPreference.objects.order_by('pk').values_list(
+                'pk',
+                'profile_id',
+                'jalali_year',
+                'jalali_month',
+                'receive_subsidy',
+            )
+        )
+        self.assertEqual(after, before)
+
         workbook.close()
 
     def test_other_users_preference_is_not_exposed(self):

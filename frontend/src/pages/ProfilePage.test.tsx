@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
 
+import { mockSubsidyFeature, renderWithBranding } from '../test/featureFlags'
 import { server } from '../test/server'
 import ProfilePage from './ProfilePage'
 
@@ -186,6 +187,21 @@ describe('Profile employee creation', () => {
 })
 
 describe('Profile subsidy access', () => {
+  it('hides subsidy settings when the feature is disabled', async () => {
+    mockProfile(['Employee'])
+    mockSubsidyFeature(false)
+
+    renderWithBranding(<ProfilePage />)
+
+    expect(
+      await screen.findByRole('button', { name: 'اطلاعات پروفایل' }),
+    ).toBeInTheDocument()
+
+    expect(
+      screen.queryByRole('button', { name: 'تنظیمات یارانه غذا' }),
+    ).not.toBeInTheDocument()
+  })
+
   it.each([
     { role: 'Employee', roles: ['Employee'], isSuperuser: false },
     { role: 'Viewer', roles: ['Viewer'], isSuperuser: false },
@@ -193,7 +209,8 @@ describe('Profile subsidy access', () => {
     { role: 'Super Admin', roles: [], isSuperuser: true },
   ])('shows subsidy settings to $role', async ({ roles, isSuperuser }) => {
     mockProfile(roles, isSuperuser, [])
-    render(<ProfilePage />)
+    mockSubsidyFeature(true)
+    renderWithBranding(<ProfilePage />)
 
     expect(
       await screen.findByRole('button', { name: 'تنظیمات یارانه غذا' }),
@@ -202,7 +219,8 @@ describe('Profile subsidy access', () => {
 
   it('keeps employee creation restricted while subsidy is available', async () => {
     mockProfile(['Employee'])
-    render(<ProfilePage />)
+    mockSubsidyFeature(true)
+    renderWithBranding(<ProfilePage />)
 
     expect(
       await screen.findByRole('button', { name: 'تنظیمات یارانه غذا' }),

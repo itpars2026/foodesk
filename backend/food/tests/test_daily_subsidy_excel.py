@@ -15,7 +15,10 @@ from food.daily_excel import export_daily_excel
 from food.models import Food, Menu, MenuCategory, Reservation, ReservationItem
 
 
-@override_settings(MONTHLY_SUBSIDY_CUTOFF_DAY=20)
+@override_settings(
+    MONTHLY_SUBSIDY_CUTOFF_DAY=20,
+    MONTHLY_SUBSIDY_ENABLED=True,
+)
 class DailySubsidyExcelTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -82,6 +85,27 @@ class DailySubsidyExcelTests(TestCase):
             response = export_daily_excel(start, end)
 
         return load_workbook(BytesIO(response.content))
+
+    @override_settings(MONTHLY_SUBSIDY_ENABLED=False)
+    def test_disabled_flag_hides_subsidy_sheet_and_preserves_data(self):
+        before = MonthlySubsidyPreference.objects.count()
+
+        now = subsidy_deadline(1405, 10) + timedelta(seconds=1)
+        workbook = self.export_at(now)
+
+        self.assertEqual(
+            workbook.sheetnames,
+            ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها'],  # noqa: RUF001
+        )
+        self.assertEqual(
+            MonthlySubsidyPreference.objects.count(),
+            before,
+        )
+        self.assertIn('جزئیات رزرو', workbook.sheetnames)
+        self.assertIn('سفارش', workbook.sheetnames)
+        self.assertIn('تحویل ساختمان‌ها', workbook.sheetnames)  # noqa: RUF001
+
+        workbook.close()
 
     def test_all_historical_months_include_empty_months(self):
         MonthlySubsidyPreference.objects.create(

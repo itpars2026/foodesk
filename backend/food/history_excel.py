@@ -2,6 +2,7 @@
 
 from rest_framework.exceptions import ValidationError
 
+from django.conf import settings
 from django.http import HttpResponse
 
 from io import BytesIO
@@ -134,7 +135,7 @@ def export_full_history(queryset, person_id):
             'مبلغ نوشیدنی (تومان)',
             'جمع مخلفات (تومان)',
             'جمع کل (تومان)',
-            'وضعیت سوبسید',
+            *(['وضعیت سوبسید'] if settings.MONTHLY_SUBSIDY_ENABLED else []),
         ]
     )
 
@@ -288,15 +289,18 @@ def export_full_history(queryset, person_id):
                     ]
                 )
 
-    from core.models import Profile
-    from food.history_subsidy import history_subsidy_statuses
+    subsidy_statuses = {}
 
-    profile = Profile.objects.filter(user=reservations[0].user).first()
+    if settings.MONTHLY_SUBSIDY_ENABLED:
+        from core.models import Profile
+        from food.history_subsidy import history_subsidy_statuses
 
-    if profile is None:
-        raise ValidationError({'profile': 'پروفایل کاربر یافت نشد.'})
+        profile = Profile.objects.filter(user=reservations[0].user).first()
 
-    subsidy_statuses = history_subsidy_statuses(reservations, profile)
+        if profile is None:
+            raise ValidationError({'profile': 'پروفایل کاربر یافت نشد.'})
+
+        subsidy_statuses = history_subsidy_statuses(reservations, profile)
 
     for month in sorted(monthly, reverse=True):
         totals = monthly[month]
@@ -311,11 +315,14 @@ def export_full_history(queryset, person_id):
                 totals['drink_amount'],
                 totals['side_amount'] + totals['drink_amount'],
                 totals['total'],
-                subsidy_statuses[month],
+                *([subsidy_statuses[month]] if settings.MONTHLY_SUBSIDY_ENABLED else []),
             ]
         )
 
-    style_sheet(summary, [18, 18, 18, 18, 25, 26, 26, 26, 25, 22])
+    style_sheet(
+        summary,
+        [18, 18, 18, 18, 25, 26, 26, 26, 25] + ([22] if settings.MONTHLY_SUBSIDY_ENABLED else []),
+    )
     style_sheet(
         details,
         [18, 16, 27, 19, 20, 18, 27, 13, 25, 25, 25],

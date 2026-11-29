@@ -14,6 +14,9 @@ export type PublicBranding = {
   site_description: string
   logo_url: string | null
   favicon_url: string | null
+  features: {
+    monthly_subsidy_enabled: boolean
+  }
 }
 
 export const DEFAULT_BRANDING: PublicBranding = {
@@ -22,6 +25,9 @@ export const DEFAULT_BRANDING: PublicBranding = {
   site_description: 'سامانه رزرو غذای سازمانی',
   logo_url: null,
   favicon_url: null,
+  features: {
+    monthly_subsidy_enabled: false,
+  },
 }
 
 const BrandingContext = createContext<PublicBranding>(DEFAULT_BRANDING)
@@ -47,6 +53,10 @@ export function BrandingProvider({ children }: { children: ReactNode }) {
             result.site_description || DEFAULT_BRANDING.site_description,
           logo_url: result.logo_url || null,
           favicon_url: result.favicon_url || null,
+          features: {
+            monthly_subsidy_enabled:
+              result.features?.monthly_subsidy_enabled === true,
+          },
         })
       })
       .catch(() => {

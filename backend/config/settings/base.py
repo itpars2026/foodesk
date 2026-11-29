@@ -106,6 +106,10 @@ except (TypeError, ValueError) as exc:
 
 if not 0 <= RESERVATION_CUTOFF_HOUR <= 23:
     raise ImproperlyConfigured('RESERVATION_CUTOFF_HOUR must be between 0 and 23.')
+# Monthly subsidy is opt-in at the deployment level.
+# Missing, empty, or false-like values disable the feature.
+MONTHLY_SUBSIDY_ENABLED = os.getenv('MONTHLY_SUBSIDY_ENABLED', '').strip().lower() in {'1', 'true', 'yes', 'on'}
+
 _subsidy_cutoff_raw = os.getenv('MONTHLY_SUBSIDY_CUTOFF_DAY', '20')
 try:
     MONTHLY_SUBSIDY_CUTOFF_DAY = int(_subsidy_cutoff_raw)

@@ -2,8 +2,10 @@ import { render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
+import { waitFor } from '@testing-library/react'
 
 import type { Reservation, ReservationItem } from '../api/types'
+import { mockSubsidyFeature, renderWithBranding } from '../test/featureFlags'
 import { server } from '../test/server'
 import HistoryPage from './HistoryPage'
 
@@ -207,6 +209,49 @@ describe('HistoryPage reservation snapshots', () => {
       within(cancellation).queryByText('بدون پیش‌غذا و نوشیدنی'),
     ).not.toBeInTheDocument()
   })
+  it('does not request subsidy history when disabled', async () => {
+    let subsidyRequests = 0
+
+    mockHistory([{
+      id: 702,
+      menu: 101,
+      menu_date: '2026-11-12',
+      food_name: 'غذای آزمایشی',
+      status: 'res',
+      current_item: baseItem,
+      history: [baseItem],
+      total_price: 200_000,
+    }])
+
+    mockSubsidyFeature(false)
+
+    server.use(
+      http.get('*/api/v1/reservations/history-subsidies', () => {
+        subsidyRequests += 1
+        return HttpResponse.json({
+          months: [{
+            jalali_month: '1405-08',
+            status: 'دریافت یارانه',
+          }],
+        })
+      }),
+    )
+
+    renderWithBranding(<HistoryPage />)
+
+    expect(
+      await screen.findByText('غذای آزمایشی'),
+    ).toBeInTheDocument()
+
+    await waitFor(() => {
+      expect(subsidyRequests).toBe(0)
+    })
+
+    expect(
+      screen.queryByText('دریافت یارانه'),
+    ).not.toBeInTheDocument()
+  })
+
   it.each([
     ['دریافت یارانه', 'دریافت یارانه'],
     ['پرداخت آزاد', 'پرداخت آزاد'],
@@ -242,7 +287,8 @@ describe('HistoryPage reservation snapshots', () => {
       ),
     )
 
-    render(<HistoryPage />)
+    mockSubsidyFeature(true)
+    renderWithBranding(<HistoryPage />)
 
     expect(
       await screen.findByText(status),
