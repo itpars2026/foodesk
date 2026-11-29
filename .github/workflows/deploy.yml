@@ -107,7 +107,7 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
 
   deploy:
-    name: Deploy to VPS
+    name: Deploy to VPS via Tailscale
     runs-on: ubuntu-latest
 
     needs:
@@ -119,48 +119,93 @@ jobs:
       vars.ENABLE_PRODUCTION_DEPLOY == 'true'
 
     environment: production
-
     timeout-minutes: 30
 
+    permissions:
+      contents: read
+      id-token: write
+
     steps:
-      - name: Deploy over SSH
-        uses: appleboy/ssh-action@v1
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_DEPLOY_CLIENT_ID }}
+          audience: ${{ secrets.TS_DEPLOY_AUDIENCE }}
+          tags: tag:foodesk-ci
+          ping: 100.124.173.20
+
+      - name: Prepare pinned SSH credentials
+        shell: bash
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST_PUBLIC_KEY: ${{ secrets.VPS_HOST_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+
+          test -n "$VPS_SSH_KEY"
+          test -n "$VPS_HOST_PUBLIC_KEY"
+
+          printf '%s\n' "$VPS_SSH_KEY" \
+            > "$HOME/.ssh/foodesk_deploy"
+          chmod 600 "$HOME/.ssh/foodesk_deploy"
+
+          case "$VPS_HOST_PUBLIC_KEY" in
+            ssh-ed25519\ *) ;;
+            *) echo "Invalid SSH host key"; exit 1 ;;
+          esac
+
+          printf '100.124.173.20 %s\n' \
+            "$VPS_HOST_PUBLIC_KEY" \
+            > "$HOME/.ssh/known_hosts"
+
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Deploy verified release
+        shell: bash
         env:
           DEPLOY_SHA: ${{ github.sha }}
-        with:
-          host: ${{ secrets.VPS_HOST }}
-          username: ${{ secrets.VPS_USER }}
-          key: ${{ secrets.VPS_SSH_KEY }}
-          fingerprint: ${{ secrets.VPS_HOST_FINGERPRINT }}
-          port: 22
-          command_timeout: 25m
-          envs: DEPLOY_SHA
-          script: |
-            set -eu
-            cd /opt/food
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
 
-            # Never overwrite local changes or deploy from another branch.
-            test "$(git branch --show-current)" = main
-            test -z "$(git status --porcelain)"
+          test -n "$VPS_USER"
+          [[ "$DEPLOY_SHA" =~ ^[0-9a-f]{40}$ ]]
 
-            # Fetch through Xray using the VPS GitHub CLI credentials.
-            GIT_TERMINAL_PROMPT=0 git \
-              -c http.proxy=http://127.0.0.1:10809 \
-              -c credential.helper='!gh auth git-credential' \
-              fetch origin main
+          ssh \
+            -i "$HOME/.ssh/foodesk_deploy" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=10 \
+            -o ServerAliveCountMax=3 \
+            "$VPS_USER@100.124.173.20" \
+            bash -se -- "$DEPLOY_SHA" <<'REMOTE'
+          set -eu
 
-            # Only deploy the current remote main commit.
-            REMOTE_SHA="$(git rev-parse FETCH_HEAD)"
-            test "$REMOTE_SHA" = "$DEPLOY_SHA"
+          DEPLOY_SHA="$1"
+          cd /opt/food
 
-            # No history rewriting; fast-forward only.
-            git merge --ff-only "$DEPLOY_SHA"
-            test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
+          test "$(git branch --show-current)" = main
+          test -z "$(git status --porcelain)"
 
-            # Prepare and verify the published release.
-            bash scripts/release/ensure-release.sh "$DEPLOY_SHA"
+          GIT_TERMINAL_PROMPT=0 git \
+            -c http.proxy=http://127.0.0.1:10809 \
+            -c credential.helper='!gh auth git-credential' \
+            fetch origin main
 
-            # Explicit authorization after all checks pass.
-            ALLOW_PRODUCTION_DEPLOY=true \
-              IMAGE_SOURCE=registry \
-              bash scripts/deploy-ghcr.sh "$DEPLOY_SHA"
+          REMOTE_SHA="$(git rev-parse FETCH_HEAD)"
+          test "$REMOTE_SHA" = "$DEPLOY_SHA"
+
+          git merge --ff-only "$DEPLOY_SHA"
+          test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
+
+          bash scripts/release/ensure-release.sh "$DEPLOY_SHA"
+
+          ALLOW_PRODUCTION_DEPLOY=true \
+            IMAGE_SOURCE=registry \
+            bash scripts/deploy-ghcr.sh "$DEPLOY_SHA"
+          REMOTE
