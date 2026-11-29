@@ -1,0 +1,121 @@
+
+name: Foodesk Registry Dry Run Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  registry-dry-run:
+    name: Verify Release via Tailscale
+    runs-on: ubuntu-latest
+    environment: production
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_DEPLOY_CLIENT_ID }}
+          audience: ${{ secrets.TS_DEPLOY_AUDIENCE }}
+          tags: tag:foodesk-ci
+          ping: 100.124.173.20
+
+      - name: Prepare pinned SSH credentials
+        shell: bash
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST_PUBLIC_KEY: ${{ secrets.VPS_HOST_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          test -n "$VPS_SSH_KEY"
+          test -n "$VPS_HOST_PUBLIC_KEY"
+
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/foodesk_key"
+          chmod 600 "$HOME/.ssh/foodesk_key"
+
+          case "$VPS_HOST_PUBLIC_KEY" in
+            ssh-ed25519\ *) ;;
+            *) echo "Invalid pinned host key"; exit 1 ;;
+          esac
+
+          printf '100.124.173.20 %s\n' \
+            "$VPS_HOST_PUBLIC_KEY" \
+            > "$HOME/.ssh/known_hosts"
+
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Run safe registry dry-run
+        shell: bash
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+          TARGET_SHA: 87008c65d70c6f08ec5543279bd6135a4814661b
+          REQUIRED_PATCH_SHA: bd28e79c993d42899bfc7f25194fcd8f9adff359
+        run: |
+          set -euo pipefail
+
+          test -n "$VPS_USER"
+
+          ssh \
+            -i "$HOME/.ssh/foodesk_key" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=10 \
+            -o ServerAliveCountMax=3 \
+            "$VPS_USER@100.124.173.20" \
+            bash -se -- "$TARGET_SHA" "$REQUIRED_PATCH_SHA" <<'REMOTE'
+          set -Eeuo pipefail
+
+          TARGET_SHA="$1"
+          REQUIRED_PATCH_SHA="$2"
+
+          cd /opt/food
+
+          test "$(git branch --show-current)" = main
+          test -z "$(git status --porcelain)"
+
+          git merge-base --is-ancestor "$REQUIRED_PATCH_SHA" HEAD
+          git merge-base --is-ancestor "$TARGET_SHA" HEAD
+
+          echo "=== CAPTURE PRODUCTION STATE ==="
+
+          BEFORE_BACKEND="$(docker inspect -f '{{.Image}}' backend)"
+          BEFORE_FRONTEND="$(docker inspect -f '{{.Image}}' frontend)"
+
+          echo "=== REGISTRY DRY RUN ==="
+
+          DEPLOY_DRY_RUN=1 \
+          IMAGE_SOURCE=registry \
+          ALLOW_PRODUCTION_DEPLOY=false \
+            bash scripts/deploy-ghcr.sh "$TARGET_SHA"
+
+          echo "=== VERIFY PRODUCTION UNCHANGED ==="
+
+          AFTER_BACKEND="$(docker inspect -f '{{.Image}}' backend)"
+          AFTER_FRONTEND="$(docker inspect -f '{{.Image}}' frontend)"
+
+          test "$BEFORE_BACKEND" = "$AFTER_BACKEND"
+          test "$BEFORE_FRONTEND" = "$AFTER_FRONTEND"
+
+          test "$(docker inspect -f '{{.State.Health.Status}}' backend)" = healthy
+          test "$(docker inspect -f '{{.State.Health.Status}}' frontend)" = healthy
+          test "$(docker inspect -f '{{.State.Health.Status}}' db)" = healthy
+
+          test -z "$(git status --porcelain)"
+
+          echo "REGISTRY_DRY_RUN_OK"
+          echo "PRODUCTION_IMAGES_UNCHANGED=YES"
+          REMOTE
