@@ -138,4 +138,29 @@ jobs:
           script: |
             set -eu
             cd /opt/food
-            bash scripts/deploy-ghcr.sh "$DEPLOY_SHA"
+
+            # Never overwrite local changes or deploy from another branch.
+            test "$(git branch --show-current)" = main
+            test -z "$(git status --porcelain)"
+
+            # Fetch through Xray using the VPS GitHub CLI credentials.
+            GIT_TERMINAL_PROMPT=0 git \
+              -c http.proxy=http://127.0.0.1:10809 \
+              -c credential.helper='!gh auth git-credential' \
+              fetch origin main
+
+            # Only deploy the current remote main commit.
+            REMOTE_SHA="$(git rev-parse FETCH_HEAD)"
+            test "$REMOTE_SHA" = "$DEPLOY_SHA"
+
+            # No history rewriting; fast-forward only.
+            git merge --ff-only "$DEPLOY_SHA"
+            test "$(git rev-parse HEAD)" = "$DEPLOY_SHA"
+
+            # Prepare and verify the published release.
+            bash scripts/release/ensure-release.sh "$DEPLOY_SHA"
+
+            # Explicit authorization after all checks pass.
+            ALLOW_PRODUCTION_DEPLOY=true \
+              IMAGE_SOURCE=registry \
+              bash scripts/deploy-ghcr.sh "$DEPLOY_SHA"
