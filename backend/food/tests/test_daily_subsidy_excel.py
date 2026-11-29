@@ -1,11 +1,12 @@
 """Regression tests for the monthly subsidy sheet in the daily Excel export."""
 
+from django.test import TestCase, override_settings
+
 from datetime import timedelta
 from io import BytesIO
 from unittest.mock import patch
 
 import jdatetime
-from django.test import TestCase, override_settings
 from openpyxl import load_workbook
 
 from core.models import CustomUser, MonthlySubsidyPreference, Profile
@@ -103,13 +104,9 @@ class DailySubsidyExcelTests(TestCase):
 
         self.assertEqual(len(rows), 12)
 
-        empty_month_rows = [
-            row for row in rows if row[1] == '1405/08'
-        ]
+        empty_month_rows = [row for row in rows if row[1] == '1405/08']
         self.assertEqual(len(empty_month_rows), 3)
-        self.assertTrue(
-            all(row[2] == 'بدون سفارش' for row in empty_month_rows)
-        )
+        self.assertTrue(all(row[2] == 'بدون سفارش' for row in empty_month_rows))
 
         self.assertIn(
             (20, '1405/07', 'بدون سفارش'),
@@ -124,7 +121,7 @@ class DailySubsidyExcelTests(TestCase):
 
         self.assertEqual(
             workbook.sheetnames,
-            ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'],
+            ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'],  # noqa: RUF001
         )
 
         sheet = workbook['وضعیت سوبسید']

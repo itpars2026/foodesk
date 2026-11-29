@@ -181,6 +181,7 @@ class SubsidyPreferenceApiTests(TestCase):
     @override_settings(MONTHLY_SUBSIDY_CUTOFF_DAY=20)
     def test_official_holiday_does_not_move_cutoff(self):
         import jdatetime
+
         from food.models import Holiday
 
         expected = jdatetime.date(1405, 9, 20).togregorian()

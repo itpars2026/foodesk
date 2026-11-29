@@ -291,18 +291,12 @@ def export_full_history(queryset, person_id):
     from core.models import Profile
     from food.history_subsidy import history_subsidy_statuses
 
-    profile = Profile.objects.filter(
-        user=reservations[0].user
-    ).first()
+    profile = Profile.objects.filter(user=reservations[0].user).first()
 
     if profile is None:
-        raise ValidationError({
-            'profile': 'پروفایل کاربر یافت نشد.'
-        })
+        raise ValidationError({'profile': 'پروفایل کاربر یافت نشد.'})
 
-    subsidy_statuses = history_subsidy_statuses(
-        reservations, profile
-    )
+    subsidy_statuses = history_subsidy_statuses(reservations, profile)
 
     for month in sorted(monthly, reverse=True):
         totals = monthly[month]

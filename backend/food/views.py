@@ -122,27 +122,25 @@ class ReservationViewSet(viewsets.ModelViewSet):
         from core.models import Profile
         from food.history_subsidy import history_subsidy_statuses
 
-        profile = Profile.objects.filter(
-            user=request.user
-        ).first()
+        profile = Profile.objects.filter(user=request.user).first()
 
         if profile is None:
-            raise ValidationError({
-                'profile': 'پروفایل کاربر یافت نشد.'
-            })
+            raise ValidationError({'profile': 'پروفایل کاربر یافت نشد.'})
 
         reservations = list(self.get_queryset())
         statuses = history_subsidy_statuses(reservations, profile)
 
-        return Response({
-            'months': [
-                {
-                    'jalali_month': month,
-                    'status': statuses[month],
-                }
-                for month in sorted(statuses, reverse=True)
-            ]
-        })
+        return Response(
+            {
+                'months': [
+                    {
+                        'jalali_month': month,
+                        'status': statuses[month],
+                    }
+                    for month in sorted(statuses, reverse=True)
+                ]
+            }
+        )
 
     @action(detail=False, methods=['get'], url_path='history-export')
     def history_export(self, request):

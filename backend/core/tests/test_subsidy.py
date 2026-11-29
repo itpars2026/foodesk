@@ -25,7 +25,6 @@ class SubsidyDeadlineTests(TestCase):
         self.assertEqual(deadline.date(), expected)
         self.assertEqual((deadline.hour, deadline.minute), (10, 0))
 
-
     def test_registered_holiday_does_not_move_deadline(self):
         year, month = 1405, 9
         deadline = subsidy_deadline(year, month)

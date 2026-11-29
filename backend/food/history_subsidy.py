@@ -13,9 +13,7 @@ def history_subsidy_statuses(reservations, profile):
     month_active = defaultdict(bool)
 
     for reservation in reservations:
-        date = jdatetime.date.fromgregorian(
-            date=reservation.menu.date
-        )
+        date = jdatetime.date.fromgregorian(date=reservation.menu.date)
         key = (date.year, date.month)
         month_active.setdefault(key, False)
 
@@ -23,10 +21,7 @@ def history_subsidy_statuses(reservations, profile):
             continue
 
         current = next(
-            (
-                item for item in reservation.items.all()
-                if item.is_current
-            ),
+            (item for item in reservation.items.all() if item.is_current),
             None,
         )
 

@@ -4,18 +4,16 @@ from django.db.models import Prefetch
 from django.http import HttpResponse
 from django.utils import timezone
 
-import jdatetime
-
-from core.models import MonthlySubsidyPreference, Profile
-from core.subsidy import jalali_month_bounds, subsidy_deadline
-
 from collections import defaultdict
 from io import BytesIO
 
+import jdatetime
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
+from core.models import MonthlySubsidyPreference, Profile
+from core.subsidy import jalali_month_bounds, subsidy_deadline
 from food.jalali import format_jalali_date
 from food.models import Drink, Reservation, ReservationItem, Side
 
@@ -210,11 +208,13 @@ def export_daily_excel(start_date, end_date):
 
     # Subsidy sheet: all historical Jalali months through the latest
     # locked month, including months without reservations.
-    subsidy_sheet.append([
-        'کد پرسنلی',
-        'ماه شمسی',
-        'وضعیت سوبسید',
-    ])
+    subsidy_sheet.append(
+        [
+            'کد پرسنلی',
+            'ماه شمسی',
+            'وضعیت سوبسید',
+        ]
+    )
 
     now = timezone.localtime(
         timezone.now(),
@@ -253,12 +253,14 @@ def export_daily_excel(start_date, end_date):
         MonthlySubsidyPreference.objects.filter(
             profile_id__in=profile_ids,
             jalali_year__lte=latest_year,
-        ).values_list(
+        )
+        .values_list(
             'profile_id',
             'jalali_year',
             'jalali_month',
             'receive_subsidy',
-        ).iterator()
+        )
+        .iterator()
     ):
         index = month_index(year, month)
         if index <= latest_index:
@@ -296,9 +298,7 @@ def export_daily_excel(start_date, end_date):
             year, month_zero = divmod(index, 12)
             month = month_zero + 1
 
-            ordered_user_ids = ordered_users_by_month.get(
-                (year, month), set()
-            )
+            ordered_user_ids = ordered_users_by_month.get((year, month), set())
 
             for profile_id, personnel, user_id in employees:
                 if user_id not in ordered_user_ids:
@@ -308,11 +308,13 @@ def export_daily_excel(start_date, end_date):
                 else:
                     status = 'پرداخت آزاد'
 
-                subsidy_sheet.append([
-                    excel_personnel_number(personnel),
-                    f'{year:04d}/{month:02d}',
-                    status,
-                ])
+                subsidy_sheet.append(
+                    [
+                        excel_personnel_number(personnel),
+                        f'{year:04d}/{month:02d}',
+                        status,
+                    ]
+                )
 
     format_sheet(subsidy_sheet, text_columns=(2,))
     format_sheet(details, text_columns=(1, 2, 4))

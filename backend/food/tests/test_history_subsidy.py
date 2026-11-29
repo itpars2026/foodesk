@@ -1,16 +1,21 @@
 """Tests for personal subsidy history API and Excel export."""
 
+from django.test import TestCase
+from django.urls import reverse
+
 from io import BytesIO
 
 import jdatetime
-from django.test import TestCase
-from django.urls import reverse
 from openpyxl import load_workbook
 
 from core.models import Building, Department, MonthlySubsidyPreference
 from core.services import create_employee
 from food.models import (
-    Food, Menu, MenuCategory, Reservation, ReservationItem,
+    Food,
+    Menu,
+    MenuCategory,
+    Reservation,
+    ReservationItem,
 )
 
 
@@ -18,10 +23,12 @@ class PersonalHistorySubsidyTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         building = Building.objects.create(
-            number='21', is_active=True,
+            number='21',
+            is_active=True,
         )
         department = Department.objects.create(
-            number='001', is_active=True,
+            number='001',
+            is_active=True,
         )
 
         cls.user = create_employee(
@@ -42,7 +49,9 @@ class PersonalHistorySubsidyTests(TestCase):
             user.save(update_fields=['must_change_password'])
 
         category = MenuCategory.objects.create(
-            name='ایرانی', slug='iranian', sort_order=1,
+            name='ایرانی',
+            slug='iranian',
+            sort_order=1,
         )
         food = Food.objects.create(
             name='Test Food',
@@ -54,17 +63,16 @@ class PersonalHistorySubsidyTests(TestCase):
             menu = Menu.objects.create(
                 category=category,
                 date=jdatetime.date(
-                    year, month, day,
+                    year,
+                    month,
+                    day,
                 ).togregorian(),
                 food=food,
             )
             reservation = Reservation.objects.create(
                 user=user,
                 menu=menu,
-                status=(
-                    Reservation.Status.CANCELLED
-                    if cancelled else Reservation.Status.RESERVED
-                ),
+                status=(Reservation.Status.CANCELLED if cancelled else Reservation.Status.RESERVED),
             )
             ReservationItem.objects.create(
                 reservation=reservation,
@@ -97,13 +105,9 @@ class PersonalHistorySubsidyTests(TestCase):
         self.client.force_login(self.user)
 
     def test_api_returns_correct_monthly_statuses(self):
-        response = self.client.get(
-            reverse('reservation-history-subsidies')
-        )
+        response = self.client.get(reverse('reservation-history-subsidies'))
 
-        self.assertEqual(
-            response.status_code, 200, response.content
-        )
+        self.assertEqual(response.status_code, 200, response.content)
 
         self.assertEqual(
             response.json()['months'],
@@ -124,22 +128,13 @@ class PersonalHistorySubsidyTests(TestCase):
         )
 
     def test_excel_matches_personal_api(self):
-        api_response = self.client.get(
-            reverse('reservation-history-subsidies')
-        )
+        api_response = self.client.get(reverse('reservation-history-subsidies'))
         self.assertEqual(api_response.status_code, 200)
 
-        expected = {
-            row['jalali_month'].replace('-', '/'): row['status']
-            for row in api_response.json()['months']
-        }
+        expected = {row['jalali_month'].replace('-', '/'): row['status'] for row in api_response.json()['months']}
 
-        response = self.client.get(
-            reverse('reservation-history-export')
-        )
-        self.assertEqual(
-            response.status_code, 200, response.content
-        )
+        response = self.client.get(reverse('reservation-history-export'))
+        self.assertEqual(response.status_code, 200, response.content)
 
         workbook = load_workbook(BytesIO(response.content))
 
@@ -148,7 +143,7 @@ class PersonalHistorySubsidyTests(TestCase):
             [
                 'خلاصه ماهانه',
                 'جزئیات رزروها',
-                'تاریخچه ویرایش‌ها',
+                'تاریخچه ویرایش‌ها',  # noqa: RUF001
             ],
         )
 
@@ -158,24 +153,16 @@ class PersonalHistorySubsidyTests(TestCase):
             'وضعیت سوبسید',
         )
 
-        actual = {
-            row[0]: row[9]
-            for row in list(sheet.values)[1:]
-        }
+        actual = {row[0]: row[9] for row in list(sheet.values)[1:]}
 
         self.assertEqual(actual, expected)
         workbook.close()
 
     def test_other_users_preference_is_not_exposed(self):
-        response = self.client.get(
-            reverse('reservation-history-subsidies')
-        )
+        response = self.client.get(reverse('reservation-history-subsidies'))
         self.assertEqual(response.status_code, 200)
 
-        months = {
-            row['jalali_month']: row['status']
-            for row in response.json()['months']
-        }
+        months = {row['jalali_month']: row['status'] for row in response.json()['months']}
 
         # Other user's month 9 preference is disabled,
         # but current user's subsidy remains enabled.
