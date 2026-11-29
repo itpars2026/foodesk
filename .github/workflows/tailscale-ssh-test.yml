@@ -1,0 +1,83 @@
+
+name: Tailscale Private SSH Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  private-ssh-test:
+    name: Test Tailscale and OpenSSH
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Connect to Tailscale via OIDC
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: tag:foodesk-ci
+          ping: 100.124.173.20
+
+      - name: Verify Tailscale connection
+        run: |
+          tailscale status
+          tailscale ip -4
+
+      - name: Prepare pinned SSH credentials
+        shell: bash
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST_PUBLIC_KEY: ${{ secrets.VPS_HOST_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+
+          test -n "$VPS_SSH_KEY"
+          test -n "$VPS_HOST_PUBLIC_KEY"
+
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/foodesk_deploy"
+          chmod 600 "$HOME/.ssh/foodesk_deploy"
+
+          case "$VPS_HOST_PUBLIC_KEY" in
+            ssh-ed25519\ *) ;;
+            *)
+              echo "Invalid pinned SSH host public key format"
+              exit 1
+              ;;
+          esac
+
+          printf '100.124.173.20 %s\n' \
+            "$VPS_HOST_PUBLIC_KEY" \
+            > "$HOME/.ssh/known_hosts"
+
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+          ssh-keygen -F 100.124.173.20 \
+            -f "$HOME/.ssh/known_hosts" >/dev/null
+
+      - name: Test read-only SSH command
+        shell: bash
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          set -euo pipefail
+
+          test -n "$VPS_USER"
+
+          ssh \
+            -i "$HOME/.ssh/foodesk_deploy" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=10 \
+            -o ServerAliveCountMax=2 \
+            "$VPS_USER@100.124.173.20" \
+            'echo SSH_PRIVATE_OK; hostname; id -un; uptime'
