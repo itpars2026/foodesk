@@ -1,0 +1,54 @@
+name: VPS OpenSSH Connectivity Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ssh-test:
+    name: Test OpenSSH to VPS
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+
+    steps:
+      - name: Test SSH using OpenSSH
+        shell: bash
+        env:
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST_FINGERPRINT: ${{ secrets.VPS_HOST_FINGERPRINT }}
+        run: |
+          set -euo pipefail
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+
+          KEY_FILE="$(mktemp)"
+          trap 'rm -f "$KEY_FILE"' EXIT
+
+          printf '%s\n' "$VPS_SSH_KEY" > "$KEY_FILE"
+          chmod 600 "$KEY_FILE"
+
+          ssh-keyscan -T 10 -t ed25519 \
+            "$VPS_HOST" > ~/.ssh/known_hosts
+
+          ACTUAL_FP="$(ssh-keygen -lf ~/.ssh/known_hosts | awk 'NR==1 {print $2}')"
+
+          if [[ "$ACTUAL_FP" != "$VPS_HOST_FINGERPRINT" ]]; then
+            echo "ERROR: Host fingerprint mismatch"
+            exit 1
+          fi
+
+          timeout 45s ssh -T \
+            -i "$KEY_FILE" \
+            -o IdentitiesOnly=yes \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o ConnectTimeout=10 \
+            -o ServerAliveInterval=5 \
+            -o ServerAliveCountMax=2 \
+            "$VPS_USER@$VPS_HOST" \
+            'set -eu; echo SSH_CONNECTION=SUCCESS; id -un; hostname; cd /opt/food; git branch --show-current; git rev-parse --short HEAD; echo READ_ONLY_SSH_TEST=PASS'
