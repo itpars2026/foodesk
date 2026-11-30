@@ -1,20 +1,26 @@
-from rest_framework import mixins, status, viewsets
+from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from django.conf import settings
+from django.db import IntegrityError
 from django.db.models import Prefetch
 from django.http import Http404
 from django.utils.dateparse import parse_date
 
 from typing import ClassVar
 
-from core.permissions import HasChangedInitialPassword, IsCatalogReaderOrManager, IsHRFoodViewerOrSuperAdmin
+from core.permissions import (
+    HasChangedInitialPassword,
+    IsCatalogReaderOrManager,
+    IsHRFoodOrSuperAdmin,
+    IsHRFoodViewerOrSuperAdmin,
+)
 from food.daily_excel import export_daily_excel
 from food.history_excel import export_full_history
-from food.models import Drink, Food, Menu, MenuCategory, Reservation, ReservationItem, Side
+from food.models import Drink, Food, Holiday, Menu, MenuCategory, Reservation, ReservationItem, Side
 from food.serializers import (
     DailyReportSerializer,
     DrinkSerializer,
@@ -67,9 +73,103 @@ class MenuCategoryViewSet(viewsets.ReadOnlyModelViewSet):
     serializer_class = MenuCategorySerializer
 
 
+class HolidayInputSerializer(serializers.Serializer):
+    date = serializers.DateField()
+    description = serializers.CharField(max_length=255, allow_blank=False)
+
+
 class MenuViewSet(CatalogViewSet):
     queryset = Menu.objects.select_related('food', 'category').all()
     serializer_class = MenuSerializer
+
+    holiday_permissions: ClassVar[list] = [
+        IsAuthenticated,
+        HasChangedInitialPassword,
+        IsHRFoodOrSuperAdmin,
+    ]
+
+    @action(
+        detail=False,
+        methods=['get', 'post'],
+        url_path='holidays',
+        permission_classes=holiday_permissions,
+    )
+    def holidays(self, request):
+        if request.method == 'GET':
+            return Response(
+                [
+                    {
+                        'id': holiday.pk,
+                        'date': holiday.date.isoformat(),
+                        'description': holiday.description,
+                    }
+                    for holiday in Holiday.objects.order_by('date')
+                ]
+            )
+
+        serializer = HolidayInputSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        day = serializer.validated_data['date']
+
+        if Holiday.objects.filter(date=day).exists():
+            raise ValidationError({'date': 'برای این تاریخ قبلاً تعطیلی ثبت شده است.'})
+
+        try:
+            holiday = Holiday.objects.create(**serializer.validated_data)
+        except IntegrityError as exc:
+            cause = exc.__cause__
+            if (
+                getattr(cause, 'sqlstate', None) == '23505'
+                and getattr(
+                    getattr(cause, 'diag', None),
+                    'constraint_name',
+                    None,
+                )
+                == 'food_holiday_date_key'
+            ):
+                raise ValidationError({'date': 'برای این تاریخ قبلاً تعطیلی ثبت شده است.'}) from exc
+            raise
+
+        return Response(
+            {
+                'id': holiday.pk,
+                'date': holiday.date.isoformat(),
+                'description': holiday.description,
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path='holidays/preview',
+        permission_classes=holiday_permissions,
+    )
+    def holiday_preview(self, request):
+        # The date is validated with the same DRF field used for creation.
+        date_serializer = HolidayInputSerializer(
+            data={
+                'date': request.query_params.get('date'),
+                'description': 'preview',
+            }
+        )
+        date_serializer.is_valid(raise_exception=True)
+        day = date_serializer.validated_data['date']
+
+        reservations = Reservation.objects.filter(
+            menu__date=day,
+            status=Reservation.Status.RESERVED,
+        ).select_related('menu__food')
+
+        return Response(
+            {
+                'date': day.isoformat(),
+                'is_holiday': Holiday.objects.filter(date=day).exists(),
+                'reservation_count': reservations.count(),
+                'affected_users': reservations.values('user_id').distinct().count(),
+                'total_toman': sum(reservation.total_price for reservation in reservations),
+            }
+        )
 
 
 class ReservationViewSet(viewsets.ModelViewSet):
@@ -167,6 +267,33 @@ class ReservationViewSet(viewsets.ModelViewSet):
             raise ValidationError({'start': 'تاریخ شروع هفته با قالب YYYY-MM-DD الزامی است.'})
         menus = weekly_menus(request.user, start_date)
         return Response(WeeklyMenuSerializer(menus, many=True, context={'request': request}).data)
+
+    @action(detail=False, methods=['get'], url_path='weekly-holidays')
+    def weekly_holidays(self, request):
+        from datetime import timedelta
+
+        from food.models import Holiday
+
+        start_date = parse_date(request.query_params.get('start', ''))
+
+        if start_date is None:
+            raise ValidationError({'start': 'تاریخ شروع هفته با قالب YYYY-MM-DD الزامی است.'})
+
+        end_date = start_date + timedelta(days=5)
+
+        holidays = (
+            Holiday.objects.filter(date__range=(start_date, end_date)).order_by('date').values('date', 'description')
+        )
+
+        return Response(
+            [
+                {
+                    'date': holiday['date'].isoformat(),
+                    'description': holiday['description'],
+                }
+                for holiday in holidays
+            ]
+        )
 
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):

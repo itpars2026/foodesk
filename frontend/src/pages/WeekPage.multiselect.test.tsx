@@ -27,6 +27,8 @@ const menu: WeeklyMenu = {
   },
   reservation: null,
   can_reserve: true,
+  is_holiday: false,
+  holiday_description: null,
 }
 
 const sides = [

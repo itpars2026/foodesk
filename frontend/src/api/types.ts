@@ -97,6 +97,8 @@ export type WeeklyMenu = {
   food_price: number
   reservation: Reservation | null
   can_reserve: boolean
+  is_holiday: boolean
+  holiday_description: string | null
 }
 
 export type DailyReport = {

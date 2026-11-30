@@ -75,6 +75,13 @@ class HolidayAdminForm(forms.ModelForm):
         widget=JalaliDatePickerWidget(),
     )
 
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        if self.instance.pk is not None:
+            self.fields['date'].disabled = True
+            self.fields['date'].help_text = 'تاریخ تعطیلی پس از ثبت قابل تغییر نیست.'
+
     class Meta:
         model = Holiday
         fields = ('date', 'description')

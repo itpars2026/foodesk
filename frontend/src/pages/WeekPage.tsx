@@ -17,9 +17,15 @@ import { addDays, dateToIso, formatDate, formatWeekday, getWeekStart } from '../
 import { getApiMessage } from '../utils/errors'
 import { formatMoney, formatNumber } from '../utils/format'
 
+type WeeklyHoliday = {
+  date: string
+  description: string
+}
+
 export default function WeekPage() {
   const [weekStart, setWeekStart] = useState(() => getWeekStart(new Date()))
   const [menus, setMenus] = useState<WeeklyMenu[]>([])
+  const [holidays, setHolidays] = useState<WeeklyHoliday[]>([])
   const [categories, setCategories] = useState<MenuCategory[]>([])
   const [activeCategory, setActiveCategory] = useState('')
   const [sides, setSides] = useState<CatalogItem[]>([])
@@ -34,8 +40,9 @@ export default function WeekPage() {
 
   const fetchWeek = useCallback(async (id: number, week: string) => {
     try {
-      const [weekMenus, sideItems, drinkItems, availableCategories] = await Promise.all([
+      const [weekMenus, weekHolidays, sideItems, drinkItems, availableCategories] = await Promise.all([
         api<WeeklyMenu[]>(`/reservations/weekly?start=${week}`),
+        api<WeeklyHoliday[]>(`/reservations/weekly-holidays?start=${week}`),
         api<CatalogItem[]>('/sides'),
         api<CatalogItem[]>('/drinks'),
         api<MenuCategory[]>('/menu-categories'),
@@ -44,6 +51,7 @@ export default function WeekPage() {
       if (id !== requestId.current) return
 
       setMenus(weekMenus)
+      setHolidays(weekHolidays)
       setCategories(availableCategories)
       setActiveCategory((current) =>
         availableCategories.some((category) => category.slug === current)
@@ -84,8 +92,12 @@ export default function WeekPage() {
 
   const days = useMemo(() => Array.from({ length: 6 }, (_, index) => {
     const date = dateToIso(addDays(weekStart, index))
-    return { date, menu: menus.find((menu) => menu.date === date && menu.category?.slug === activeCategory) ?? null }
-  }), [menus, weekStart, activeCategory])
+    return {
+      date,
+      menu: menus.find((menu) => menu.date === date && menu.category?.slug === activeCategory) ?? null,
+      holiday: holidays.find((holiday) => holiday.date === date) ?? null,
+    }
+  }), [menus, holidays, weekStart, activeCategory])
   const reservationCount = menus.filter((menu) => menu.reservation?.status === 'res').length
   const visibleDays = days.filter(({ menu }) => {
     if (filter === 'reserved') return menu?.reservation?.status === 'res'
@@ -181,13 +193,14 @@ export default function WeekPage() {
 
       {loading ? <WeekSkeleton /> : visibleDays.length === 0 ? <EmptyState title="روزی با این فیلتر پیدا نشد" detail="فیلتر دیگری را انتخاب کن." /> : (
         <div className="border-t border-line">
-      {visibleDays.map(({ date, menu }, index) => (
+      {visibleDays.map(({ date, menu, holiday }, index) => (
             <DayRow
               date={date}
               index={index}
               key={date}
               menu={menu}
-              onEdit={() => menu && setEditor(menu)}
+              holiday={holiday}
+              onEdit={() => menu && !holiday && setEditor(menu)}
             />
           ))}
         </div>
@@ -208,10 +221,17 @@ export default function WeekPage() {
   )
 }
 
-function DayRow({ date, index, menu, onEdit }: { date: string; index: number; menu: WeeklyMenu | null; onEdit: () => void }) {
+function DayRow({ date, index, menu, holiday, onEdit }: {
+  date: string
+  index: number
+  menu: WeeklyMenu | null
+  holiday: WeeklyHoliday | null
+  onEdit: () => void
+}) {
   const today = dateToIso(new Date()) === date
   const reservation = menu?.reservation ?? null
   const activeReservation = reservation?.status === 'res'
+  const isHoliday = holiday !== null || menu?.is_holiday === true
 
   return (
     <article className={`grid min-h-[84px] grid-cols-[minmax(120px,0.8fr)_minmax(190px,1.55fr)_minmax(100px,0.7fr)_minmax(120px,auto)] items-center gap-[18px] border-b border-line px-1 py-[13px] max-[900px]:grid-cols-[minmax(105px,0.7fr)_minmax(160px,1.3fr)_minmax(85px,0.6fr)_auto] max-[900px]:gap-[10px] max-[680px]:grid-cols-[minmax(0,1fr)_auto] max-[680px]:gap-x-3 max-[680px]:gap-y-2 max-[680px]:px-[2px] max-[680px]:py-[14px] ${today ? "relative before:absolute before:inset-y-[15px] before:start-[-10px] before:w-[3px] before:rounded-[3px] before:bg-coral before:content-['']" : ""}${index > 4 ? " weekend" : ""}`}>
@@ -222,6 +242,7 @@ function DayRow({ date, index, menu, onEdit }: { date: string; index: number; me
       </div>
       <div className="flex min-w-0 flex-col gap-1 max-[680px]:col-start-1 max-[680px]:row-start-2">
         {menu ? (
+          <>
           <div className="flex min-w-0 items-center gap-3">
             {menu.food_image_data?.url && (
               <img
@@ -240,10 +261,31 @@ function DayRow({ date, index, menu, onEdit }: { date: string; index: number; me
               </span>
             </div>
           </div>
-        ) : <><strong className="truncate text-sm text-muted max-[680px]:text-sm">منویی ثبت نشده</strong><span className="text-xs text-muted">برای این روز هنوز غذایی در برنامه نیست.</span></>}
+          {isHoliday && (
+            <div className="mt-1 flex flex-col gap-1">
+              <span className="text-xs font-semibold text-coral">
+                {menu.holiday_description || 'تعطیلی سازمان'}
+              </span>
+              <span className="text-xs text-muted">
+                در این روز غذا توزیع نمی‌شود.
+              </span>
+              {reservation?.status === 'can' && (
+                <span className="text-xs text-muted">
+                  رزرو قبلی لغو شده؛ مبلغ قابل پرداخت صفر است.
+                </span>
+              )}
+            </div>
+          )}
+          </>
+        ) : <><strong className="truncate text-sm text-muted max-[680px]:text-sm">{isHoliday ? 'تعطیل سازمانی' : 'منویی ثبت نشده'}</strong><span className="text-xs text-muted">{isHoliday
+      ? `${holiday?.description || 'تعطیلی سازمان'} — در این روز غذا توزیع نمی‌شود.`
+      : 'برای این روز هنوز غذایی در برنامه نیست.'}</span></>}
       </div>
       <div className="flex items-center gap-2 whitespace-nowrap text-xs text-muted max-[680px]:col-start-2 max-[680px]:row-start-1 max-[680px]:justify-self-end max-[680px]:text-xs">
-        {activeReservation ? <>
+        {isHoliday ? <>
+          <span className="h-2 w-2 rounded-full bg-coral" />
+          <span className="font-semibold text-coral">تعطیل سازمانی</span>
+        </> : activeReservation ? <>
           <span className="h-2 w-2 rounded-full bg-positive" />
           <span>رزرو شده</span>
         </> : reservation?.status === 'can' ? <>
@@ -255,7 +297,9 @@ function DayRow({ date, index, menu, onEdit }: { date: string; index: number; me
         </> : <span className="text-muted">—</span>}
       </div>
       <div className="day-action flex justify-start max-[680px]:col-start-2 max-[680px]:row-start-2 max-[680px]:self-center">
-        {menu && (activeReservation
+        {isHoliday
+          ? <button className={buttonClass('disabled', '', 'day')} disabled type="button">تعطیل سازمانی</button>
+          : menu && (activeReservation
           ? menu.can_reserve
             ? <button className={buttonClass('secondary', '', 'day')} onClick={onEdit} type="button">ویرایش / لغو</button>
             : <button className={buttonClass('disabled', '', 'day')} disabled type="button">مهلت تمام شده</button>
