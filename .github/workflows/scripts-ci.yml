@@ -8,6 +8,7 @@ on:
     paths:
       - 'scripts/**'
       - '.github/workflows/scripts-ci.yml'
+      - '.github/workflows/staging-deploy.yml'
 
   pull_request:
     branches:
@@ -15,6 +16,7 @@ on:
     paths:
       - 'scripts/**'
       - '.github/workflows/scripts-ci.yml'
+      - '.github/workflows/staging-deploy.yml'
 
   workflow_dispatch:
 
