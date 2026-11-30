@@ -57,4 +57,13 @@ check_rejected \
 
 python3 scripts/test-deploy-rollback.py
 
+echo "=== STAGING ROLLBACK TESTS ==="
+python3 scripts/test-staging-rollback.py
+
+echo "STAGING_ROLLBACK_TESTS=SUCCESS"
+
+echo "=== STAGING MIGRATION APPROVAL TESTS ==="
+python3 scripts/test-staging-approval.py
+echo "STAGING_APPROVAL_TESTS=SUCCESS"
+
 echo "DEPLOY_SAFETY_TESTS=SUCCESS"
