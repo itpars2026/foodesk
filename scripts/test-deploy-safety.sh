@@ -66,4 +66,12 @@ echo "=== STAGING MIGRATION APPROVAL TESTS ==="
 python3 scripts/test-staging-approval.py
 echo "STAGING_APPROVAL_TESTS=SUCCESS"
 
+echo "=== STAGING RUNNER INTEGRATION TESTS ==="
+python3 scripts/test-staging-runner-integration.py
+echo "STAGING_RUNNER_INTEGRATION_TESTS=SUCCESS"
+
+echo "=== STAGING RUNNER E2E TESTS ==="
+python3 scripts/test-staging-runner-e2e.py
+echo "STAGING_RUNNER_E2E_TESTS=SUCCESS"
+
 echo "DEPLOY_SAFETY_TESTS=SUCCESS"

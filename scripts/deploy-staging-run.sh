@@ -139,13 +139,43 @@ env_backup="$STAGING/backups/env-${stamp}-${OLD_SHA:0:12}.bak"
 test ! -e "$backup"
 test ! -e "$env_backup"
 
-compose exec -T db \
-  sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
-  > "$backup"
+create_staging_backup() {
+  local temp_backup
 
-chmod 600 "$backup"
-test -s "$backup"
-pg_restore --list "$backup" >/dev/null
+  temp_backup="$(mktemp "$STAGING/backups/.predeploy.XXXXXXXX.partial")"
+
+  if ! compose exec -T db \
+    sh -c 'exec pg_dump -U "$POSTGRES_USER" -d "$POSTGRES_DB" -Fc' \
+    > "$temp_backup"; then
+    rm -f -- "$temp_backup"
+    echo "ERROR: STAGING_PG_DUMP_FAILED" >&2
+    return 1
+  fi
+
+  if [[ ! -s "$temp_backup" ]] ||
+     ! pg_restore --list "$temp_backup" >/dev/null; then
+    rm -f -- "$temp_backup"
+    echo "ERROR: STAGING_BACKUP_VALIDATION_FAILED" >&2
+    return 1
+  fi
+
+  if ! chmod 600 "$temp_backup" ||
+     ! mv -n -- "$temp_backup" "$backup"; then
+    rm -f -- "$temp_backup"
+    echo "ERROR: STAGING_BACKUP_FINALIZATION_FAILED" >&2
+    return 1
+  fi
+
+  if [[ -e "$temp_backup" ]]; then
+    rm -f -- "$temp_backup"
+    echo "ERROR: STAGING_BACKUP_FINALIZATION_FAILED" >&2
+    return 1
+  fi
+
+  echo "STAGING_BACKUP_VERIFIED=YES"
+}
+
+create_staging_backup
 
 cp -p "$STAGING/.env" "$env_backup"
 
@@ -230,9 +260,11 @@ on_exit() {
           echo "APPLICATION_ROLLBACK=SUCCESS"
         else
           echo "CRITICAL: ROLLBACK VERIFICATION FAILED"
+          echo "APPLICATION_ROLLBACK=FAILED"
         fi
       else
         echo "CRITICAL: APPLICATION ROLLBACK FAILED"
+        echo "APPLICATION_ROLLBACK=FAILED"
       fi
     fi
 
