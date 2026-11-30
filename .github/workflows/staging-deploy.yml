@@ -23,6 +23,45 @@ jobs:
       id-token: write
 
     steps:
+      - name: Verify Staging Tailscale credentials
+        shell: bash
+        env:
+          CLIENT_ID: ${{ secrets.TS_DEPLOY_CLIENT_ID }}
+          AUDIENCE: ${{ secrets.TS_DEPLOY_AUDIENCE }}
+          EXPECTED_CLIENT: ${{ vars.TS_EXPECTED_CLIENT_SHA256 }}
+          EXPECTED_AUDIENCE: ${{ vars.TS_EXPECTED_AUDIENCE_SHA256 }}
+        run: |
+          set -euo pipefail
+
+          test -n "$CLIENT_ID"
+          test -n "$AUDIENCE"
+          test -n "$EXPECTED_CLIENT"
+          test -n "$EXPECTED_AUDIENCE"
+
+          CLIENT_HASH="$(printf '%s' "$CLIENT_ID" | sha256sum | cut -d' ' -f1)"
+          AUDIENCE_HASH="$(printf '%s' "$AUDIENCE" | sha256sum | cut -d' ' -f1)"
+
+          if [[ "$CLIENT_HASH" == "$EXPECTED_CLIENT" ]]; then
+            echo "CLIENT_ID=MATCH"
+          else
+            echo "CLIENT_ID=MISMATCH"
+            exit 1
+          fi
+
+          if [[ "$AUDIENCE_HASH" == "$EXPECTED_AUDIENCE" ]]; then
+            echo "AUDIENCE=MATCH"
+          else
+            echo "AUDIENCE=MISMATCH"
+            exit 1
+          fi
+
+          if [[ "$AUDIENCE" != "api.tailscale.com/$CLIENT_ID" ]]; then
+            echo "AUDIENCE_FORMAT=MISMATCH"
+            exit 1
+          fi
+
+          echo "TAILSCALE_SECRETS_VERIFIED=YES"
+
       - name: Connect to Tailscale
         uses: tailscale/github-action@v4
         with:
