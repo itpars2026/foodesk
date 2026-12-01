@@ -94,13 +94,22 @@ class HolidayAdmin(ModelAdmin):
     list_display = (
         'jalali_date',
         'description',
+        'created_by',
         'datetime_created',
     )
 
-    search_fields = ('description',)
+    search_fields = (
+        'description',
+        'created_by__username',
+        'created_by__first_name',
+        'created_by__last_name',
+    )
+    list_select_related = ('created_by',)
+
     ordering = ('date',)
 
     readonly_fields = (
+        'created_by',
         'datetime_created',
         'datetime_modified',
     )
@@ -108,3 +117,9 @@ class HolidayAdmin(ModelAdmin):
     @admin.display(description='تاریخ تعطیلی', ordering='date')
     def jalali_date(self, obj):
         return format_jalali_date(obj.date)
+
+    def save_model(self, request, obj, form, change):
+        if not change:
+            obj.created_by = request.user
+
+        super().save_model(request, obj, form, change)

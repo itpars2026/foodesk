@@ -264,6 +264,8 @@ class ReservationSerializer(serializers.ModelSerializer):
 class WeeklyMenuSerializer(serializers.ModelSerializer):
     category = MenuCategorySerializer(read_only=True)
     can_reserve = serializers.SerializerMethodField()
+    is_holiday = serializers.SerializerMethodField()
+    holiday_description = serializers.SerializerMethodField()
     food_name = serializers.CharField(source='food.name', read_only=True)
     food_image = serializers.ImageField(source='food.image', read_only=True)
     food_image_data = serializers.SerializerMethodField()
@@ -286,6 +288,8 @@ class WeeklyMenuSerializer(serializers.ModelSerializer):
             'food_price',
             'reservation',
             'can_reserve',
+            'is_holiday',
+            'holiday_description',
         )
 
     def get_food_image_data(self, obj):
@@ -299,6 +303,16 @@ class WeeklyMenuSerializer(serializers.ModelSerializer):
         reservations = menu.reservations.all()
         reservation = next((item for item in reservations if item.user_id == self.context['request'].user.pk), None)
         return ReservationSerializer(reservation, context=self.context).data if reservation else None
+
+    def get_is_holiday(self, menu):
+        from food.models import Holiday
+
+        return Holiday.objects.filter(date=menu.date).exists()
+
+    def get_holiday_description(self, menu):
+        from food.models import Holiday
+
+        return Holiday.objects.filter(date=menu.date).values_list('description', flat=True).first()
 
     def get_can_reserve(self, menu):
         from food.services import is_reservation_window_open

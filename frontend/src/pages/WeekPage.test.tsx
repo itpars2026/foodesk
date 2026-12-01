@@ -27,6 +27,8 @@ const menu: WeeklyMenu = {
   food_price: 100_000,
   reservation: null,
   can_reserve: true,
+  is_holiday: false,
+  holiday_description: null,
 }
 
 describe('ReservationDialog building selection', () => {

@@ -1,0 +1,481 @@
+from rest_framework.exceptions import ValidationError
+
+from django.contrib.auth import get_user_model
+from django.core.exceptions import ValidationError as DjangoValidationError
+from django.test import TestCase
+
+from datetime import date
+
+from core.models import Building
+from food.models import (
+    Drink,
+    Food,
+    Holiday,
+    Menu,
+    MenuCategory,
+    Reservation,
+    Side,
+)
+from food.services import (
+    ReservationService,
+    is_reservation_window_open,
+)
+
+
+class HolidayAutoCancelTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.day = date(2099, 1, 5)
+        cls.user = get_user_model().objects.create_user(
+            username='holiday-test',
+            password='test-password',
+        )
+        cls.building = Building.objects.create(
+            number='07',
+            is_active=True,
+        )
+        cls.food = Food.objects.create(
+            name='Holiday test food',
+            price=100_000,
+            container_price=10_000,
+        )
+        cls.side = Side.objects.create(
+            name='Holiday test side',
+            price=20_000,
+        )
+        cls.drink = Drink.objects.create(
+            name='Holiday test drink',
+            price=15_000,
+        )
+        cls.menus = [
+            Menu.objects.create(
+                category=MenuCategory.objects.create(
+                    name=f'Holiday category {i}',
+                    slug=f'holiday-category-{i}',
+                ),
+                date=cls.day,
+                food=cls.food,
+            )
+            for i in range(2)
+        ]
+
+    def create_reservations(self):
+        return ReservationService.create(
+            self.user,
+            [
+                {
+                    'menu': menu,
+                    'building': self.building,
+                    'side': self.side,
+                    'drink': self.drink,
+                }
+                for menu in self.menus
+            ],
+            cutoff_hour=10,
+        )
+
+    def test_holiday_cancels_every_category_and_zeroes_cost(self):
+        reservations = self.create_reservations()
+
+        for reservation in reservations:
+            self.assertEqual(reservation.total_price, 145_000)
+
+        Holiday.objects.create(
+            date=self.day,
+            description='تعطیلی سازمان',
+        )
+
+        for reservation in reservations:
+            reservation.refresh_from_db()
+
+            self.assertEqual(
+                reservation.status,
+                Reservation.Status.CANCELLED,
+            )
+            self.assertEqual(reservation.total_price, 0)
+            self.assertEqual(reservation.items.count(), 2)
+
+            current = reservation.current_item
+            self.assertTrue(current.is_cancelled)
+            self.assertEqual(current.total_price, 0)
+            self.assertEqual(current.side_items.count(), 1)
+            self.assertEqual(current.drink_items.count(), 1)
+            self.assertEqual(current.food_price, 110_000)
+
+    def test_repeated_holiday_save_does_not_duplicate_revisions(self):
+        reservations = self.create_reservations()
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='تعطیلی',
+        )
+
+        holiday.description = 'تعطیلی سازمان'
+        holiday.save()
+
+        for reservation in reservations:
+            self.assertEqual(reservation.items.count(), 2)
+
+    def test_holiday_blocks_new_reservations(self):
+        Holiday.objects.create(
+            date=self.day,
+            description='تعطیلی',
+        )
+
+        self.assertFalse(is_reservation_window_open(self.menus[0], 10))
+
+        with self.assertRaises(ValidationError):
+            self.create_reservations()
+
+        self.assertEqual(Reservation.objects.count(), 0)
+
+    def test_weekly_api_exposes_holiday_status(self):
+        from django.urls import reverse
+
+        self.client.force_login(self.user)
+
+        Holiday.objects.create(
+            date=self.day,
+            description='تعطیلی سازمان',
+        )
+
+        response = self.client.get(
+            reverse('reservation-weekly'),
+            {'start': self.day.isoformat()},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        rows = response.json()
+
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row['is_holiday'] for row in rows))
+        self.assertTrue(all(row['holiday_description'] == 'تعطیلی سازمان' for row in rows))
+        self.assertTrue(all(not row['can_reserve'] for row in rows))
+
+    def test_existing_holiday_date_cannot_be_changed(self):
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='تعطیلی سازمان',
+        )
+
+        holiday.date = date(2099, 1, 6)
+
+        with self.assertRaises(DjangoValidationError):
+            holiday.save()
+
+        holiday.refresh_from_db()
+        self.assertEqual(holiday.date, self.day)
+        self.assertFalse(Holiday.objects.filter(date=date(2099, 1, 6)).exists())
+
+    def test_holiday_admin_form_locks_existing_date(self):
+        from food.forms import HolidayAdminForm
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='تعطیلی اولیه',
+        )
+
+        edit_form = HolidayAdminForm(instance=holiday)
+
+        self.assertTrue(edit_form.fields['date'].disabled)
+        self.assertFalse(edit_form.fields['description'].disabled)
+
+        # A forged POST must not change the stored holiday date.
+        form = HolidayAdminForm(
+            data={
+                'date': '1405/09/12',
+                'description': 'توضیحات ویرایش‌شده',
+            },
+            instance=holiday,
+        )
+
+        self.assertTrue(form.is_valid(), form.errors)
+
+        saved = form.save()
+        saved.refresh_from_db()
+
+        self.assertEqual(saved.date, self.day)
+        self.assertEqual(
+            saved.description,
+            'توضیحات ویرایش‌شده',
+        )
+
+    def test_new_holiday_admin_form_allows_date_selection(self):
+        from food.forms import HolidayAdminForm
+
+        form = HolidayAdminForm()
+
+        self.assertFalse(form.fields['date'].disabled)
+
+    def test_holiday_removes_cost_from_management_report(self):
+        from types import SimpleNamespace
+
+        from food.views import DailyReportViewSet
+
+        closed_reservations = self.create_reservations()
+
+        next_day = date(2099, 1, 6)
+        next_menu = Menu.objects.create(
+            category=self.menus[0].category,
+            date=next_day,
+            food=self.food,
+        )
+
+        active_reservation = ReservationService.create(
+            self.user,
+            [
+                {
+                    'menu': next_menu,
+                    'building': self.building,
+                    'side': self.side,
+                    'drink': self.drink,
+                }
+            ],
+            cutoff_hour=10,
+        )[0]
+
+        Holiday.objects.create(
+            date=self.day,
+            description='تعطیلی سازمان',
+        )
+
+        request = SimpleNamespace(
+            query_params={
+                'from': self.day.isoformat(),
+                'to': next_day.isoformat(),
+            }
+        )
+
+        rows = DailyReportViewSet()._report_data(request)
+
+        closed_rows = [row for row in rows if row['date'] == self.day]
+        active_rows = [row for row in rows if row['date'] == next_day]
+
+        self.assertEqual(len(closed_rows), 2)
+        self.assertEqual(
+            sum(row['total_toman'] for row in closed_rows),
+            0,
+        )
+        self.assertEqual(
+            sum(row['food_quantity'] for row in closed_rows),
+            0,
+        )
+        self.assertEqual(
+            sum(row['cancelled_count'] for row in closed_rows),
+            2,
+        )
+
+        self.assertEqual(len(active_rows), 1)
+        self.assertEqual(active_rows[0]['total_toman'], 145_000)
+
+        active_reservation.refresh_from_db()
+        self.assertEqual(
+            active_reservation.status,
+            Reservation.Status.RESERVED,
+        )
+        self.assertEqual(active_reservation.total_price, 145_000)
+
+        for reservation in closed_reservations:
+            reservation.refresh_from_db()
+            self.assertEqual(reservation.total_price, 0)
+
+    def test_holiday_monthly_excel_excludes_cancelled_costs(self):
+        from django.test import override_settings
+
+        from io import BytesIO
+
+        from openpyxl import load_workbook
+
+        from food.history_excel import export_full_history
+
+        # Two reservations on the day that will be closed.
+        closed_reservations = self.create_reservations()
+
+        # One reservation remains active on another day.
+        next_day = date(2099, 1, 6)
+        next_menu = Menu.objects.create(
+            category=self.menus[0].category,
+            date=next_day,
+            food=self.food,
+        )
+
+        active = ReservationService.create(
+            self.user,
+            [
+                {
+                    'menu': next_menu,
+                    'building': self.building,
+                    'side': self.side,
+                    'drink': self.drink,
+                }
+            ],
+            cutoff_hour=10,
+        )[0]
+
+        Holiday.objects.create(
+            date=self.day,
+            description='تعطیلی سازمان',
+        )
+
+        # Test the real Excel export without requiring subsidy settings.
+        with override_settings(MONTHLY_SUBSIDY_ENABLED=False):
+            response = export_full_history(
+                Reservation.objects.filter(user=self.user),
+                str(self.user.pk),
+            )
+
+        self.assertEqual(response.status_code, 200)
+
+        workbook = load_workbook(
+            BytesIO(response.content),
+            read_only=True,
+            data_only=True,
+        )
+
+        try:
+            self.assertEqual(
+                workbook.sheetnames,
+                [
+                    'خلاصه ماهانه',
+                    'جزئیات رزروها',
+                    'تاریخچه ویرایش‌ها',  # noqa: RUF001
+                ],
+            )
+
+            summary = workbook['خلاصه ماهانه']
+            rows = list(summary.iter_rows(values_only=True))
+
+            # Header plus one Jalali month.
+            self.assertEqual(len(rows), 2)
+
+            values = dict(zip(rows[0], rows[1], strict=True))
+
+            self.assertEqual(values['رزرو فعال'], 1)
+            self.assertEqual(values['رزرو لغوشده'], 2)
+            self.assertEqual(values['تعداد غذا'], 1)
+
+            self.assertEqual(values['مبلغ غذا (تومان)'], 110_000)
+            self.assertEqual(values['مبلغ پیش‌غذا (تومان)'], 20_000)
+            self.assertEqual(values['مبلغ نوشیدنی (تومان)'], 15_000)
+            self.assertEqual(values['جمع مخلفات (تومان)'], 35_000)
+            self.assertEqual(values['جمع کل (تومان)'], 145_000)
+
+            # Three current reservations must remain visible.
+            details = list(workbook['جزئیات رزروها'].iter_rows(values_only=True))
+            self.assertGreaterEqual(len(details), 4)
+
+            # Historical revisions must not be deleted.
+            versions = list(workbook['تاریخچه ویرایش‌ها'].iter_rows(values_only=True))  # noqa: RUF001
+            self.assertGreaterEqual(len(versions), 6)
+
+        finally:
+            workbook.close()
+
+        for reservation in closed_reservations:
+            reservation.refresh_from_db()
+            self.assertEqual(reservation.total_price, 0)
+            self.assertEqual(reservation.items.count(), 2)
+
+        active.refresh_from_db()
+        self.assertEqual(
+            active.status,
+            Reservation.Status.RESERVED,
+        )
+        self.assertEqual(active.total_price, 145_000)
+
+    def test_weekly_holidays_api_includes_days_without_menu(self):
+        from django.urls import reverse
+
+        from datetime import timedelta
+
+        self.client.force_login(self.user)
+
+        closed_day = self.day + timedelta(days=1)
+
+        self.assertFalse(Menu.objects.filter(date=closed_day).exists())
+
+        Holiday.objects.create(
+            date=closed_day,
+            description='تعطیلی بدون منو',
+        )
+
+        response = self.client.get(
+            reverse('reservation-weekly-holidays'),
+            {'start': self.day.isoformat()},
+        )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+            response.content,
+        )
+
+        self.assertEqual(
+            response.json(),
+            [
+                {
+                    'date': closed_day.isoformat(),
+                    'description': 'تعطیلی بدون منو',
+                }
+            ],
+        )
+
+    def test_holiday_preserves_multi_selection_snapshots(self):
+        second_side = Side.objects.create(
+            name='Holiday second side',
+            price=12_000,
+        )
+        second_drink = Drink.objects.create(
+            name='Holiday second drink',
+            price=8_000,
+        )
+
+        reservation = ReservationService.create(
+            self.user,
+            [
+                {
+                    'menu': self.menus[0],
+                    'building': self.building,
+                    'sides': [
+                        {'side': self.side, 'quantity': 2},
+                        {'side': second_side, 'quantity': 1},
+                    ],
+                    'drinks': [
+                        {'drink': self.drink, 'quantity': 1},
+                        {'drink': second_drink, 'quantity': 2},
+                    ],
+                }
+            ],
+            cutoff_hour=10,
+        )[0]
+
+        before = reservation.current_item
+
+        expected_sides = sorted(before.side_items.values_list('side_id', 'quantity', 'unit_price'))
+        expected_drinks = sorted(before.drink_items.values_list('drink_id', 'quantity', 'unit_price'))
+
+        Holiday.objects.create(
+            date=self.day,
+            description='تعطیلی چندانتخابی',
+        )
+
+        reservation.refresh_from_db()
+        current = reservation.current_item
+
+        self.assertEqual(reservation.status, Reservation.Status.CANCELLED)
+        self.assertTrue(current.is_cancelled)
+        self.assertEqual(current.total_price, 0)
+        self.assertEqual(reservation.total_price, 0)
+
+        self.assertEqual(
+            sorted(current.side_items.values_list('side_id', 'quantity', 'unit_price')),
+            expected_sides,
+        )
+        self.assertEqual(
+            sorted(current.drink_items.values_list('drink_id', 'quantity', 'unit_price')),
+            expected_drinks,
+        )
+        before.refresh_from_db()
+        self.assertFalse(before.is_current)
+        self.assertEqual(reservation.items.count(), 2)

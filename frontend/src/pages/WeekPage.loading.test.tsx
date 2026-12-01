@@ -33,6 +33,8 @@ function makeMenu(date: string, name: string): WeeklyMenu {
     },
     reservation: null,
     can_reserve: true,
+    is_holiday: false,
+    holiday_description: null,
   }
 }
 

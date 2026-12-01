@@ -30,7 +30,7 @@ class ReservationAPITests(TestCase):
         )
         cls.menu = Menu.objects.create(
             category=MenuCategory.objects.get(slug='iranian'),
-            date=date(2099, 1, 2),
+            date=date(2099, 1, 3),
             food=cls.food,
         )
 
@@ -65,9 +65,9 @@ class ReservationAPITests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(len(response.json()), 2)
         self.assertEqual(Reservation.objects.filter(user=self.user).count(), 2)
-        weekly_response = self.client.get(reverse('reservation-weekly'), {'start': '2099-01-02'})
+        weekly_response = self.client.get(reverse('reservation-weekly'), {'start': '2099-01-03'})
         self.assertEqual(weekly_response.status_code, 200, weekly_response.content)
-        same_day = [row for row in weekly_response.json() if row['date'] == '2099-01-02']
+        same_day = [row for row in weekly_response.json() if row['date'] == '2099-01-03']
         self.assertEqual({row['category']['slug'] for row in same_day}, {'iranian', 'foreign'})
         self.assertTrue(all(row['reservation'] is not None for row in same_day))
 
@@ -1074,7 +1074,7 @@ class ReservationAPITests(TestCase):
         )
         menu = Menu.objects.create(
             category=MenuCategory.objects.get(slug='iranian'),
-            date='2099-01-03',
+            date='2099-01-04',
             food=food,
         )
 

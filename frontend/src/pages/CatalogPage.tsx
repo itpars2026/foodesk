@@ -1,6 +1,7 @@
 import FoodPicker from '../components/ui/FoodPicker'
 import CatalogInventory from '../features/catalog/CatalogInventory'
 import NotificationManagement from '../features/notifications/NotificationManagement'
+import HolidayManagement from '../features/holidays/HolidayManagement'
 import { RefreshCw } from 'lucide-react'
 import { useState, useEffect, useCallback, useRef } from 'react'
 import type { FormEvent } from 'react'
@@ -385,7 +386,10 @@ export default function CatalogPage({ user }: { user: User }) {
         </div>
       </details>
       {(user.is_superuser || user.roles.includes('hrFood')) && (
-        <NotificationManagement />
+        <>
+          <HolidayManagement />
+          <NotificationManagement />
+        </>
       )}
     </div>}
   </section>

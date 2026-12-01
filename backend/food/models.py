@@ -253,6 +253,38 @@ class Holiday(TimeStampedModel):
     date = models.DateField(unique=True)
     description = models.CharField(max_length=255)
 
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name='created_holidays',
+        verbose_name='ثبت‌کننده تعطیلی',
+    )
+
+    def save(self, *args, **kwargs):
+        from django.core.exceptions import ValidationError
+        from django.db import transaction
+
+        from food.services import cancel_reservations_for_holiday
+
+        with transaction.atomic():
+            if self.pk is not None:
+                previous = (
+                    type(self).objects.select_for_update().filter(pk=self.pk).values('date', 'created_by_id').first()
+                )
+
+                if previous is not None:
+                    if previous['date'] != self.date:
+                        raise ValidationError({'date': 'تاریخ تعطیلی ثبت‌شده قابل تغییر نیست.'})
+
+                    if previous['created_by_id'] != self.created_by_id:
+                        raise ValidationError({'created_by': 'ثبت‌کننده تعطیلی قابل تغییر نیست.'})
+
+            super().save(*args, **kwargs)
+            cancel_reservations_for_holiday(self.date)
+
     class Meta:
         ordering = ('date',)
         verbose_name = 'Holiday'

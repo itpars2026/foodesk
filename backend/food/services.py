@@ -62,12 +62,18 @@ def reservation_deadline(menu: Menu, cutoff_hour: int) -> datetime:
 
 
 def is_reservation_window_open(menu: Menu, cutoff_hour: int) -> bool:
+    if not is_working_day(menu.date):
+        return False
+
     now = _local_now()
     return menu.date >= now.date() and now < reservation_deadline(menu, cutoff_hour)
 
 
 def validate_reservation_window(menu: Menu, cutoff_hour: int) -> None:
     now = _local_now()
+
+    if not is_working_day(menu.date):
+        raise ValidationError({'menu': 'این روز تعطیل است و امکان رزرو غذا وجود ندارد.'})
 
     if menu.date < now.date():
         raise ValidationError({'menu': 'رزرو برای روزهای گذشته امکان‌پذیر نیست.'})
@@ -196,6 +202,7 @@ class ReservationService:
             menu.pk: menu
             for menu in Menu.objects.select_for_update()
             .filter(pk__in=[row['menu'].pk for row in rows])
+            .order_by('pk')
             .select_related('food')
         }
 
@@ -225,8 +232,11 @@ class ReservationService:
     @classmethod
     @transaction.atomic
     def revise(cls, reservation: Reservation, data: dict, *, cancelled: bool = False, cutoff_hour: int) -> Reservation:
+        # Keep lock ordering consistent with reservation creation
+        # and organizational-holiday cancellation: Menu -> Reservation.
+        menu = Menu.objects.select_for_update().get(pk=reservation.menu_id)
         reservation = Reservation.objects.select_for_update().select_related('menu__food').get(pk=reservation.pk)
-        validate_reservation_window(reservation.menu, cutoff_hour)
+        validate_reservation_window(menu, cutoff_hour)
         previous = reservation.items.filter(is_current=True).first()
 
         if previous is None:
@@ -304,6 +314,54 @@ class ReservationService:
             reservation.status = new_status
             reservation.save(update_fields=('status', 'datetime_modified'))
         return reservation
+
+
+@transaction.atomic
+def cancel_reservations_for_holiday(day) -> int:
+    """Cancel every active reservation for a closed day."""
+
+    menu_ids = list(Menu.objects.select_for_update().filter(date=day).order_by('pk').values_list('pk', flat=True))
+
+    reservations = (
+        Reservation.objects.select_for_update()
+        .filter(
+            menu_id__in=menu_ids,
+            status=Reservation.Status.RESERVED,
+        )
+        .order_by('pk')
+    )
+
+    cancelled_count = 0
+
+    for reservation in reservations:
+        previous = reservation.items.select_for_update().filter(is_current=True).first()
+
+        if previous is None:
+            raise ValidationError(f'رزرو {reservation.pk} فاقد نسخه جاری است.')
+
+        if previous.is_cancelled:
+            raise ValidationError(f'وضعیت رزرو {reservation.pk} ناسازگار است.')
+
+        ReservationService._create_revision(
+            reservation,
+            {
+                'building': previous.building,
+                'building_number_snapshot': previous.building_number_snapshot,
+                'food_quantity': previous.food_quantity,
+                'side': previous.side,
+                'side_quantity': previous.side_quantity,
+                'drink': previous.drink,
+                'drink_quantity': previous.drink_quantity,
+            },
+            cancelled=True,
+        )
+
+        reservation.status = Reservation.Status.CANCELLED
+        reservation.save(update_fields=('status', 'datetime_modified'))
+
+        cancelled_count += 1
+
+    return cancelled_count
 
 
 def create_reservations(user, rows: list[dict], *, cutoff_hour: int) -> list[Reservation]:

@@ -1,6 +1,14 @@
 import { http, HttpResponse } from 'msw'
 
 export const handlers = [
+  http.get('*/api/v1/menus/holidays', () =>
+    HttpResponse.json([])
+  ),
+
+  http.get('*/api/v1/reservations/weekly-holidays', () =>
+    HttpResponse.json([])
+  ),
+
   http.get('*/api/v1/reservations/wallet-summary', () =>
     HttpResponse.json({
       month: '1405-08',
