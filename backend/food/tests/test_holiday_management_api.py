@@ -194,6 +194,53 @@ class HolidayManagementAPITests(TestCase):
         )
         self.assertIsNone(rows['2099-01-06']['created_by'])
 
+    def test_database_rejects_holiday_identity_updates(self):
+        from django.db import IntegrityError, transaction
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Database identity guard',
+            created_by=self.hr,
+        )
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Holiday.objects.filter(pk=holiday.pk).update(
+                created_by=self.employee,
+            )
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Holiday.objects.filter(pk=holiday.pk).update(
+                date=date(2099, 1, 7),
+            )
+
+        holiday.refresh_from_db()
+        self.assertEqual(holiday.created_by_id, self.hr.pk)
+        self.assertEqual(holiday.date, self.day)
+
+    def test_database_allows_description_but_protects_legacy_creator(self):
+        from django.db import IntegrityError, transaction
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Original description',
+        )
+
+        self.assertIsNone(holiday.created_by_id)
+
+        updated = Holiday.objects.filter(pk=holiday.pk).update(
+            description='Updated description',
+        )
+        self.assertEqual(updated, 1)
+
+        with self.assertRaises(IntegrityError), transaction.atomic():
+            Holiday.objects.filter(pk=holiday.pk).update(
+                created_by=self.hr,
+            )
+
+        holiday.refresh_from_db()
+        self.assertEqual(holiday.description, 'Updated description')
+        self.assertIsNone(holiday.created_by_id)
+
     def test_employee_cannot_manage_holidays(self):
         client = APIClient()
         client.force_authenticate(user=self.employee)
