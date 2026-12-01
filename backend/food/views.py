@@ -78,6 +78,25 @@ class HolidayInputSerializer(serializers.Serializer):
     description = serializers.CharField(max_length=255, allow_blank=False)
 
 
+def serialize_holiday(holiday):
+    creator = holiday.created_by
+
+    return {
+        'id': holiday.pk,
+        'date': holiday.date.isoformat(),
+        'description': holiday.description,
+        'created_by': (
+            {
+                'id': creator.pk,
+                'username': creator.username,
+                'full_name': creator.get_full_name() or creator.username,
+            }
+            if creator is not None
+            else None
+        ),
+    }
+
+
 class MenuViewSet(CatalogViewSet):
     queryset = Menu.objects.select_related('food', 'category').all()
     serializer_class = MenuSerializer
@@ -98,12 +117,8 @@ class MenuViewSet(CatalogViewSet):
         if request.method == 'GET':
             return Response(
                 [
-                    {
-                        'id': holiday.pk,
-                        'date': holiday.date.isoformat(),
-                        'description': holiday.description,
-                    }
-                    for holiday in Holiday.objects.order_by('date')
+                    serialize_holiday(holiday)
+                    for holiday in Holiday.objects.select_related('created_by').order_by('date')
                 ]
             )
 
@@ -115,7 +130,10 @@ class MenuViewSet(CatalogViewSet):
             raise ValidationError({'date': 'برای این تاریخ قبلاً تعطیلی ثبت شده است.'})
 
         try:
-            holiday = Holiday.objects.create(**serializer.validated_data)
+            holiday = Holiday.objects.create(
+                **serializer.validated_data,
+                created_by=request.user,
+            )
         except IntegrityError as exc:
             cause = exc.__cause__
             if (
@@ -131,11 +149,7 @@ class MenuViewSet(CatalogViewSet):
             raise
 
         return Response(
-            {
-                'id': holiday.pk,
-                'date': holiday.date.isoformat(),
-                'description': holiday.description,
-            },
+            serialize_holiday(holiday),
             status=status.HTTP_201_CREATED,
         )
 

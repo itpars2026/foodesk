@@ -134,6 +134,41 @@ describe('HolidayManagement', () => {
       screen.getByText(/۱۴۰۵.*آذر.*۱۱/)
     ).toBeInTheDocument()
   })
+  it('displays the holiday creator and handles legacy records', async () => {
+    server.use(
+      http.get('*/api/v1/menus/holidays', () =>
+        HttpResponse.json([
+          {
+            id: 31,
+            date: '2026-12-02',
+            description: 'تعطیلی با ثبت‌کننده',
+            created_by: {
+              id: 8,
+              username: '12345',
+              full_name: 'علی رضایی',
+            },
+          },
+          {
+            id: 32,
+            date: '2026-12-03',
+            description: 'تعطیلی قدیمی',
+            created_by: null,
+          },
+        ]),
+      ),
+    )
+
+    render(<HolidayManagement />)
+
+    const user = userEvent.setup()
+    await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
+
+    expect(await screen.findByText('تعطیلی با ثبت‌کننده')).toBeInTheDocument()
+    expect(screen.getByText('ثبت‌کننده: علی رضایی')).toBeInTheDocument()
+    expect(screen.getByText('کد پرسنلی: 12345')).toBeInTheDocument()
+    expect(screen.getByText('ثبت‌کننده نامشخص')).toBeInTheDocument()
+  })
+
   it('ignores a stale preview after the selected date changes', async () => {
     const user = userEvent.setup()
     let resolvePreview: ((response: Response) => void) | undefined

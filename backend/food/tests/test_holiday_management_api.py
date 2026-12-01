@@ -53,6 +53,147 @@ class HolidayManagementAPITests(TestCase):
             category=category,
         )
 
+    def test_api_records_authenticated_holiday_creator(self):
+        client = APIClient()
+        client.force_authenticate(user=self.hr)
+
+        response = client.post(
+            '/api/v1/menus/holidays',
+            {
+                'date': self.day.isoformat(),
+                'description': 'Creator verification',
+                'created_by': self.employee.pk,
+                'created_by_id': self.employee.pk,
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+
+        holiday = Holiday.objects.get(pk=response.data['id'])
+        self.assertEqual(holiday.created_by_id, self.hr.pk)
+
+    def test_admin_records_authenticated_holiday_creator(self):
+        from django.contrib import admin
+
+        from types import SimpleNamespace
+
+        holiday_admin = admin.site._registry[Holiday]
+        request = SimpleNamespace(user=self.hr)
+        holiday = Holiday(
+            date=self.day,
+            description='Admin creator verification',
+        )
+
+        holiday_admin.save_model(request, holiday, None, False)
+
+        holiday.refresh_from_db()
+        self.assertEqual(holiday.created_by_id, self.hr.pk)
+        self.assertIn('created_by', holiday_admin.readonly_fields)
+
+    def test_holiday_creator_cannot_be_changed(self):
+        from django.core.exceptions import ValidationError
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Original description',
+            created_by=self.hr,
+        )
+
+        holiday.created_by = self.employee
+
+        with self.assertRaises(ValidationError):
+            holiday.save()
+
+        holiday.refresh_from_db()
+        self.assertEqual(holiday.created_by_id, self.hr.pk)
+
+    def test_holiday_description_can_change_without_changing_creator(self):
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Old description',
+            created_by=self.hr,
+        )
+
+        holiday.description = 'Updated description'
+        holiday.save()
+        holiday.refresh_from_db()
+
+        self.assertEqual(holiday.description, 'Updated description')
+        self.assertEqual(holiday.created_by_id, self.hr.pk)
+
+    def test_creator_protected_from_deletion_and_legacy_null_preserved(self):
+        from django.core.exceptions import ValidationError
+        from django.db.models.deletion import ProtectedError
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Protected creator',
+            created_by=self.hr,
+        )
+
+        with self.assertRaises(ProtectedError):
+            self.hr.delete()
+
+        self.assertTrue(Holiday.objects.filter(pk=holiday.pk).exists())
+
+        holiday.created_by = None
+
+        with self.assertRaises(ValidationError):
+            holiday.save()
+
+        legacy = Holiday.objects.create(
+            date=date(2099, 1, 6),
+            description='Legacy holiday',
+        )
+
+        self.assertIsNone(legacy.created_by_id)
+
+        legacy.description = 'Updated legacy description'
+        legacy.save()
+        legacy.refresh_from_db()
+
+        self.assertIsNone(legacy.created_by_id)
+
+    def test_holiday_api_returns_creator_for_new_and_legacy_records(self):
+        client = APIClient()
+        client.force_authenticate(user=self.hr)
+
+        response = client.post(
+            '/api/v1/menus/holidays',
+            {
+                'date': self.day.isoformat(),
+                'description': 'Creator API response',
+            },
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(
+            response.data['created_by'],
+            {
+                'id': self.hr.pk,
+                'username': self.hr.username,
+                'full_name': self.hr.get_full_name() or self.hr.username,
+            },
+        )
+
+        Holiday.objects.create(
+            date=date(2099, 1, 6),
+            description='Legacy holiday',
+        )
+
+        listing = client.get('/api/v1/menus/holidays')
+        self.assertEqual(listing.status_code, 200, listing.data)
+
+        rows = {row['date']: row for row in listing.data}
+
+        self.assertEqual(
+            rows[self.day.isoformat()]['created_by'],
+            response.data['created_by'],
+        )
+        self.assertIsNone(rows['2099-01-06']['created_by'])
+
     def test_employee_cannot_manage_holidays(self):
         client = APIClient()
         client.force_authenticate(user=self.employee)

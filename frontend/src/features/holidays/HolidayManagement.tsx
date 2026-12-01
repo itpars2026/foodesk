@@ -10,6 +10,11 @@ type Holiday = {
   id: number
   date: string
   description: string
+  created_by: {
+    id: number
+    username: string
+    full_name: string
+  } | null
 }
 
 type HolidayPreview = {
@@ -283,6 +288,21 @@ export default function HolidayManagement() {
                 {formatHolidayDate(holiday.date)}
               </div>
               <p className="mb-0 mt-1 text-sm text-muted">{holiday.description}</p>
+
+              <div className="mt-3 border-t border-line pt-3 text-sm text-muted">
+                {holiday.created_by ? (
+                  <>
+                    <p className="m-0">
+                      ثبت‌کننده: {holiday.created_by.full_name}
+                    </p>
+                    <p className="mb-0 mt-1">
+                      کد پرسنلی: {holiday.created_by.username}
+                    </p>
+                  </>
+                ) : (
+                  <p className="m-0">ثبت‌کننده نامشخص</p>
+                )}
+              </div>
             </div>
           ))}
         </section>
