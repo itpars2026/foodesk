@@ -14,12 +14,24 @@
 
 ## Docker environments
 
-Foodesk has two Compose configurations. **Do not run both on the same Docker Engine:** they use the same Compose project name (`food-reservation`) and fixed container names.
+The repository provides two Compose configurations. **Do not run both on the same Docker Engine:** they use the same Compose project name (`food-reservation`) and fixed container names.
 
 | Compose file | Environment | Django | Frontend |
 |---|---|---|---|
 | `docker-compose.yml` | Production | Gunicorn, production settings | Nginx, prebuilt Vite assets |
 | `docker-compose.dev.yml` | Development | `runserver`, development settings | Vite development server |
+
+### Staging environment
+
+Staging runs independently under `/opt/food-staging` with
+Compose project `food-staging`, separate networks and volumes,
+and dedicated PostgreSQL credentials.
+
+Staging includes an on-demand `migrator` service.
+The application runtime does not have schema migration privileges.
+
+See [Staging deployment](docs/staging-deployment.md)
+and [Database security](docs/database-security.md).
 
 ### Production setup
 
@@ -35,9 +47,15 @@ The deployed topology uses PostgreSQL 17, the Django backend, and the Nginx fron
 docker network inspect shared_net >/dev/null 2>&1 || docker network create shared_net
 mkdir -p /opt/food/media
 docker compose up -d --build
-docker compose exec -T backend python manage.py migrate
+docker compose exec -T backend python manage.py migrate --check
 docker compose ps
 ```
+
+The production commands above are not a complete migration procedure.
+If migrations are pending, stop and follow an approved deployment plan
+with a verified backup. Fresh installations require explicit migration.
+
+Production database role separation is still pending.
 
 Migrations are **not** run during image build. The backend runs `collectstatic` on container startup. The production frontend does not contain the Node.js/pnpm development tooling.
 
@@ -75,6 +93,18 @@ Roles and permissions are enforced server-side. Super Admin has full administrat
 | `GET /api/v1/reports/daily/export?from=YYYY-MM-DD&to=YYYY-MM-DD` | Daily Excel report with Jalali-formatted dates, subject to permissions |
 
 The OpenAPI schema (`/api/v1/schema`) and Swagger UI (`/api/v1/docs`) are restricted to active authenticated Super Admin users. Use an authorized account for the full API contract.
+
+## Organizational holidays
+
+Authorized HR Food managers and Super Admin users can register
+and revoke organizational holidays through the React interface.
+
+Holiday creation cancels affected reservations and their payable costs.
+Revocation restores eligible reservations using their original snapshots.
+
+Historical holiday and reservation records are preserved.
+
+See [Holiday management](docs/holiday-management.md).
 
 ## Excel imports
 
@@ -152,6 +182,7 @@ python manage.py check
 python manage.py test
 ruff check .
 python manage.py makemigrations --check --dry-run
+python manage.py spectacular --file /tmp/foodesk-openapi.yaml --validate --fail-on-warn
 ```
 
 Frontend development/CI environment (Node.js + pnpm required):
@@ -182,3 +213,24 @@ A singleton `core.SiteSettings` record controls site branding. React reads `/api
 The app's HTML uses `noindex, nofollow`, and `/robots.txt` should be served as **text/plain** instead of the SPA fallback HTML. CDN caching must be bypassed for `/api/*`, `/admin/*`, and dynamic HTML routes; `/robots.txt` may require a one-time purge of a previously cached HTML response. Versioned Vite assets under `/static/app/assets/` may retain long-lived immutable caching.
 
 The initial HTML `<title>` is currently static; React updates the browser tab title after loading `/api/v1/config`. The SSI fragment updates social metadata, not the initial `<title>`. Do not assume that every messaging platform will refresh an existing link preview immediately.
+
+
+## Technical documentation
+
+- [Database security](docs/database-security.md)
+- [Staging deployment](docs/staging-deployment.md)
+- [Backup and recovery](docs/backup-restore.md)
+- [Holiday management](docs/holiday-management.md)
+
+## Latest local verification
+
+Recorded on 2026-12-05:
+
+- Backend: 284 tests passed.
+- Frontend: 163 tests passed.
+- CI/CD integration and simulated E2E: 8 tests passed.
+- Production frontend build: passed.
+- Strict OpenAPI validation: passed.
+
+Isolated Staging database recovery and restricted-role migration
+rehearsal passed. Candidate Staging deployment remains pending.
