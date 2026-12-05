@@ -2,7 +2,12 @@ import { http, HttpResponse } from 'msw'
 
 export const handlers = [
   http.get('*/api/v1/menus/holidays', () =>
-    HttpResponse.json([])
+    HttpResponse.json({
+      count: 0,
+      next: null,
+      previous: null,
+      results: [],
+    })
   ),
 
   http.get('*/api/v1/reservations/weekly-holidays', () =>

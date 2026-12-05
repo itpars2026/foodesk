@@ -64,6 +64,137 @@ class HolidayManagementAPITests(TestCase):
             category=category,
         )
 
+    def test_holiday_list_pagination_and_descending_order(self):
+        client = APIClient()
+        client.force_authenticate(user=self.hr)
+
+        records = [
+            Holiday.objects.create(
+                date=date(2099, 2, day),
+                description=f'Holiday {day}',
+                created_by=self.hr,
+            )
+            for day in (3, 1, 7, 2, 6, 4, 5)
+        ]
+
+        expected = sorted(
+            records,
+            key=lambda holiday: (holiday.date, holiday.pk),
+            reverse=True,
+        )
+
+        url = '/api/v1/menus/holidays'
+
+        first = client.get(url)
+        self.assertEqual(first.status_code, 200, first.data)
+        self.assertEqual(first.data['count'], 7)
+        self.assertEqual(len(first.data['results']), 5)
+        self.assertIsNotNone(first.data['next'])
+        self.assertIsNone(first.data['previous'])
+
+        self.assertEqual(
+            [row['id'] for row in first.data['results']],
+            [holiday.pk for holiday in expected[:5]],
+        )
+
+        second = client.get(url, {'page': 2})
+        self.assertEqual(second.status_code, 200, second.data)
+        self.assertEqual(second.data['count'], 7)
+        self.assertIsNone(second.data['next'])
+        self.assertIsNotNone(second.data['previous'])
+
+        self.assertEqual(
+            [row['id'] for row in second.data['results']],
+            [holiday.pk for holiday in expected[5:]],
+        )
+
+        invalid_page = client.get(url, {'page': 3})
+        self.assertEqual(invalid_page.status_code, 404)
+
+        fixed_size = client.get(url, {'page_size': 100})
+        self.assertEqual(len(fixed_size.data['results']), 5)
+
+    def test_holiday_list_status_filters_and_same_date_order(self):
+        from datetime import UTC, datetime
+        from unittest.mock import patch
+
+        client = APIClient()
+        client.force_authenticate(user=self.hr)
+
+        url = '/api/v1/menus/holidays'
+        day = date(2099, 2, 10)
+
+        old = Holiday.objects.create(
+            date=day,
+            description='Original holiday',
+            created_by=self.hr,
+        )
+
+        with patch(
+            'food.services._local_now',
+            return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
+        ):
+            cancellation = client.post(
+                f'{url}/{old.pk}/cancel',
+                {},
+                format='json',
+            )
+
+        self.assertEqual(
+            cancellation.status_code, 200, cancellation.data
+        )
+
+        new = Holiday.objects.create(
+            date=day,
+            description='Recreated holiday',
+            created_by=self.hr,
+        )
+
+        for value, expected_ids in (
+            ('all', [new.pk, old.pk]),
+            ('active', [new.pk]),
+            ('cancelled', [old.pk]),
+        ):
+            with self.subTest(status=value):
+                response = client.get(url, {'status': value})
+
+                self.assertEqual(
+                    response.status_code, 200, response.data
+                )
+
+                self.assertEqual(
+                    response.data['count'], len(expected_ids)
+                )
+
+                self.assertEqual(
+                    [row['id'] for row in response.data['results']],
+                    expected_ids,
+                )
+
+    def test_holiday_list_rejects_invalid_status(self):
+        client = APIClient()
+        client.force_authenticate(user=self.hr)
+
+        response = client.get(
+            '/api/v1/menus/holidays',
+            {'status': 'invalid'},
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('status', response.data)
+
+    def test_empty_holiday_list_is_paginated(self):
+        client = APIClient()
+        client.force_authenticate(user=self.hr)
+
+        response = client.get('/api/v1/menus/holidays')
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['count'], 0)
+        self.assertEqual(response.data['results'], [])
+        self.assertIsNone(response.data['next'])
+        self.assertIsNone(response.data['previous'])
+
     def test_future_holiday_dates_are_rejected_by_api(self):
         from unittest.mock import patch
 
@@ -454,7 +585,7 @@ class HolidayManagementAPITests(TestCase):
         listing = client.get('/api/v1/menus/holidays')
         self.assertEqual(listing.status_code, 200, listing.data)
 
-        rows = {row['date']: row for row in listing.data}
+        rows = {row['date']: row for row in listing.data['results']}
 
         self.assertEqual(
             rows[self.day.isoformat()]['created_by'],
@@ -1059,7 +1190,7 @@ class HolidayManagementAPITests(TestCase):
         history = client.get(url)
         self.assertEqual(history.status_code, 200)
 
-        rows = {row['id']: row for row in history.data}
+        rows = {row['id']: row for row in history.data['results']}
 
         self.assertFalse(rows[first_id]['is_active'])
         self.assertTrue(rows[second_id]['is_active'])

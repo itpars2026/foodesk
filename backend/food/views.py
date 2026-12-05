@@ -1,3 +1,4 @@
+from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -21,6 +22,7 @@ from core.permissions import (
 from food.daily_excel import export_daily_excel
 from food.history_excel import export_full_history
 from food.models import Drink, Food, Holiday, Menu, MenuCategory, Reservation, ReservationItem, Side
+from food.paginations import HolidayPagination
 from food.serializers import (
     DailyReportSerializer,
     DrinkSerializer,
@@ -108,6 +110,44 @@ def serialize_holiday(holiday):
     }
 
 
+class HolidayUserSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    username = serializers.CharField()
+    full_name = serializers.CharField()
+
+
+class HolidayOutputSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    date = serializers.DateField()
+    description = serializers.CharField()
+    is_active = serializers.BooleanField()
+    created_by = HolidayUserSerializer(allow_null=True)
+    cancelled_by = HolidayUserSerializer(allow_null=True)
+    cancelled_at = serializers.DateTimeField(allow_null=True)
+
+
+class HolidayPreviewSerializer(serializers.Serializer):
+    date = serializers.DateField()
+    is_holiday = serializers.BooleanField()
+    reservation_count = serializers.IntegerField()
+    affected_users = serializers.IntegerField()
+    total_toman = serializers.IntegerField()
+
+
+class HolidayCancelPreviewSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    date = serializers.DateField()
+    reservation_count = serializers.IntegerField()
+    affected_users = serializers.IntegerField()
+    total_toman = serializers.IntegerField()
+
+
+class HolidayCancelOutputSerializer(serializers.Serializer):
+    id = serializers.IntegerField()
+    is_active = serializers.BooleanField()
+    restored_count = serializers.IntegerField()
+
+
 class MenuViewSet(CatalogViewSet):
     queryset = Menu.objects.select_related('food', 'category').all()
     serializer_class = MenuSerializer
@@ -118,6 +158,36 @@ class MenuViewSet(CatalogViewSet):
         IsHRFoodOrSuperAdmin,
     ]
 
+    @extend_schema(
+        methods=['GET'],
+        parameters=[
+            OpenApiParameter(
+                name='status',
+                type=str,
+                enum=['all', 'active', 'cancelled'],
+                default='all',
+            ),
+            OpenApiParameter(
+                name='page',
+                type=int,
+                default=1,
+            ),
+        ],
+        responses=inline_serializer(
+            name='PaginatedHolidayResponse',
+            fields={
+                'count': serializers.IntegerField(),
+                'next': serializers.URLField(allow_null=True),
+                'previous': serializers.URLField(allow_null=True),
+                'results': HolidayOutputSerializer(many=True),
+            },
+        ),
+    )
+    @extend_schema(
+        methods=['POST'],
+        request=HolidayInputSerializer,
+        responses={201: HolidayOutputSerializer},
+    )
     @action(
         detail=False,
         methods=['get', 'post'],
@@ -126,11 +196,28 @@ class MenuViewSet(CatalogViewSet):
     )
     def holidays(self, request):
         if request.method == 'GET':
-            return Response(
-                [
-                    serialize_holiday(holiday)
-                    for holiday in Holiday.objects.select_related('created_by', 'cancelled_by').order_by('date', 'pk')
-                ]
+            holiday_status = request.query_params.get('status', 'all')
+
+            if holiday_status not in ('all', 'active', 'cancelled'):
+                raise ValidationError(
+                    {'status': 'وضعیت تعطیلی نامعتبر است.'}
+                )
+
+            queryset = Holiday.objects.select_related(
+                'created_by',
+                'cancelled_by',
+            ).order_by('-date', '-pk')
+
+            if holiday_status == 'active':
+                queryset = queryset.filter(is_active=True)
+            elif holiday_status == 'cancelled':
+                queryset = queryset.filter(is_active=False)
+
+            paginator = HolidayPagination()
+            page = paginator.paginate_queryset(queryset, request)
+
+            return paginator.get_paginated_response(
+                [serialize_holiday(holiday) for holiday in page]
             )
 
         serializer = HolidayInputSerializer(data=request.data)
@@ -164,6 +251,16 @@ class MenuViewSet(CatalogViewSet):
             status=status.HTTP_201_CREATED,
         )
 
+    @extend_schema(
+        parameters=[
+            OpenApiParameter(
+                name='date',
+                type={'type': 'string', 'format': 'date'},
+                required=True,
+            ),
+        ],
+        responses={200: HolidayPreviewSerializer},
+    )
     @action(
         detail=False,
         methods=['get'],
@@ -196,6 +293,9 @@ class MenuViewSet(CatalogViewSet):
             }
         )
 
+    @extend_schema(
+        responses={200: HolidayCancelPreviewSerializer},
+    )
     @action(
         detail=False,
         methods=['get'],
@@ -250,6 +350,10 @@ class MenuViewSet(CatalogViewSet):
             }
         )
 
+    @extend_schema(
+        request=None,
+        responses={200: HolidayCancelOutputSerializer},
+    )
     @action(
         detail=False,
         methods=['post'],

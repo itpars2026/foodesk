@@ -9,6 +9,18 @@ import { addDays, dateToIso } from '../../utils/date'
 
 const tomorrow = () => dateToIso(addDays(new Date(), 1))
 
+const holidayPage = (
+  results: unknown[],
+  count = results.length,
+  next: string | null = null,
+  previous: string | null = null,
+) => HttpResponse.json({
+  count,
+  next,
+  previous,
+  results,
+})
+
 describe('HolidayManagement', () => {
   it('previews affected reservations without creating a holiday', async () => {
     const user = userEvent.setup()
@@ -59,7 +71,7 @@ describe('HolidayManagement', () => {
     server.use(
       http.get('*/api/v1/menus/holidays', () => {
         getCount += 1
-        if (getCount === 1) return HttpResponse.json([])
+        if (getCount === 1) return holidayPage([])
         return HttpResponse.json(
           { detail: 'Refresh unavailable' },
           { status: 503 },
@@ -181,7 +193,7 @@ describe('HolidayManagement', () => {
   it('shows existing holidays using the Persian calendar', async () => {
     server.use(
       http.get('*/api/v1/menus/holidays', () =>
-        HttpResponse.json([{
+        holidayPage([{
           id: 22,
           date: '2026-12-02',
           description: 'تعطیلی آزمایشی',
@@ -202,7 +214,7 @@ describe('HolidayManagement', () => {
   it('displays the holiday creator and handles legacy records', async () => {
     server.use(
       http.get('*/api/v1/menus/holidays', () =>
-        HttpResponse.json([
+        holidayPage([
           {
             id: 31,
             date: '2026-12-02',
@@ -255,7 +267,7 @@ describe('HolidayManagement', () => {
           })
         }
 
-        return HttpResponse.json([{
+        return holidayPage([{
           id: 101,
           date: '2026-11-25',
           description: 'فهرست جدید',
@@ -277,7 +289,7 @@ describe('HolidayManagement', () => {
 
     expect(await screen.findByText('فهرست جدید')).toBeInTheDocument()
 
-    releaseOldResponse?.(HttpResponse.json([{
+    releaseOldResponse?.(holidayPage([{
       id: 102,
       date: '2026-11-24',
       description: 'فهرست قدیمی',
@@ -376,7 +388,7 @@ describe('HolidayManagement', () => {
 
     server.use(
       http.get('*/api/v1/menus/holidays', () =>
-        HttpResponse.json([{
+        holidayPage([{
           id: 71,
           date: pastDate,
           description: 'تعطیلی قابل لغو',
@@ -447,7 +459,7 @@ describe('HolidayManagement', () => {
 
     server.use(
       http.get('*/api/v1/menus/holidays', () =>
-        HttpResponse.json([
+        holidayPage([
           {
             id: 81,
             date: today,
@@ -521,7 +533,7 @@ describe('HolidayManagement', () => {
 
     server.use(
       http.get('*/api/v1/menus/holidays', () =>
-        HttpResponse.json(
+        holidayPage(
           created ? [revoked, active] : [revoked],
         ),
       ),
@@ -593,4 +605,404 @@ describe('HolidayManagement', () => {
       name: 'بررسی رزروهای تحت تأثیر',
     })).toBeDisabled()
   })
+
+
+  it('loads five holidays per page and resets pagination when filtering', async () => {
+    const user = userEvent.setup()
+
+    const requests: Array<{
+      status: string | null
+      page: string | null
+    }> = []
+
+    const records = Array.from({ length: 7 }, (_, index) => ({
+      id: index + 1,
+      date: `2026-11-${String(28 - index).padStart(2, '0')}`,
+      description: `Holiday record ${index + 1}`,
+      is_active: index % 2 === 0,
+      created_by: null,
+      cancelled_by: null,
+      cancelled_at: null,
+    }))
+
+    server.use(
+      http.get('*/api/v1/menus/holidays', ({ request }) => {
+        const params = new URL(request.url).searchParams
+
+        const status = params.get('status')
+        const page = params.get('page')
+
+        requests.push({ status, page })
+
+        const filtered = records.filter((row) =>
+          status === 'active'
+            ? row.is_active
+            : status === 'cancelled'
+              ? !row.is_active
+              : true,
+        )
+
+        const pageNumber = Number(page ?? '1')
+        const offset = (pageNumber - 1) * 5
+
+        return holidayPage(
+          filtered.slice(offset, offset + 5),
+          filtered.length,
+          offset + 5 < filtered.length ? 'next' : null,
+          pageNumber > 1 ? 'previous' : null,
+        )
+      }),
+    )
+
+    render(<HolidayManagement />)
+    await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
+
+    await screen.findByText('Holiday record 1')
+
+    expect(requests[0]).toEqual({
+      status: 'all',
+      page: '1',
+    })
+
+    expect(screen.getAllByText(/^Holiday record /)).toHaveLength(5)
+    expect(screen.queryByText('Holiday record 6')).not.toBeInTheDocument()
+
+    expect(screen.getByRole('button', {
+      name: 'صفحه قبل',
+    })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', {
+      name: 'صفحه بعد',
+    }))
+
+    await screen.findByText('Holiday record 6')
+
+    expect(screen.getAllByText(/^Holiday record /)).toHaveLength(2)
+
+    expect(requests.at(-1)).toEqual({
+      status: 'all',
+      page: '2',
+    })
+
+    expect(screen.getByRole('button', {
+      name: 'صفحه بعد',
+    })).toBeDisabled()
+
+    await user.click(screen.getByRole('button', {
+      name: 'لغوشده',
+    }))
+
+    await screen.findByText('Holiday record 2')
+
+    expect(requests.at(-1)).toEqual({
+      status: 'cancelled',
+      page: '1',
+    })
+
+    expect(screen.getAllByText(/^Holiday record /)).toHaveLength(3)
+    expect(screen.queryByText('Holiday record 1')).not.toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', {
+      name: 'فعال',
+    }))
+
+    await screen.findByText('Holiday record 1')
+
+    expect(requests.at(-1)).toEqual({
+      status: 'active',
+      page: '1',
+    })
+
+    expect(screen.getAllByText(/^Holiday record /)).toHaveLength(4)
+    expect(screen.queryByText('Holiday record 2')).not.toBeInTheDocument()
+  })
+
+  it('prevents duplicate creation when the active holiday is outside the current page', async () => {
+    const user = userEvent.setup()
+    let postCount = 0
+
+    server.use(
+      http.get('*/api/v1/menus/holidays', () =>
+        holidayPage([], 0),
+      ),
+      http.get('*/api/v1/menus/holidays/preview', ({ request }) =>
+        HttpResponse.json({
+          date: new URL(request.url).searchParams.get('date'),
+          is_holiday: true,
+          reservation_count: 0,
+          affected_users: 0,
+          total_toman: 0,
+        }),
+      ),
+      http.post('*/api/v1/menus/holidays', () => {
+        postCount += 1
+        return HttpResponse.json({}, { status: 201 })
+      }),
+    )
+
+    render(<HolidayManagement />)
+    await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
+
+    await screen.findByText('تعطیلی سازمانی ثبت نشده است.')
+
+    await user.type(
+      screen.getByRole('textbox', { name: 'دلیل تعطیلی' }),
+      'تلاش برای ثبت تکراری',
+    )
+
+    await user.click(screen.getByRole('button', {
+      name: 'بررسی رزروهای تحت تأثیر',
+    }))
+
+    expect(await screen.findByText(
+      'این تاریخ قبلاً تعطیل اعلام شده است.',
+    )).toBeInTheDocument()
+
+    expect(screen.getByRole('button', {
+      name: 'تأیید و ثبت تعطیلی',
+    })).toBeDisabled()
+
+    expect(postCount).toBe(0)
+  })
+
+  it('returns to page one when the current page no longer exists', async () => {
+    const user = userEvent.setup()
+
+    let pageRemoved = false
+
+    const records = Array.from({ length: 6 }, (_, index) => ({
+      id: index + 1,
+      date: '2026-11-25',
+      description: `Page recovery record ${index + 1}`,
+      is_active: true,
+      created_by: null,
+      cancelled_by: null,
+      cancelled_at: null,
+    }))
+
+    server.use(
+      http.get('*/api/v1/menus/holidays', ({ request }) => {
+        const page = new URL(request.url).searchParams.get('page')
+
+        if (page === '2') {
+          if (pageRemoved) {
+            return HttpResponse.json(
+              { code: 'invalid_page', detail: 'Invalid page.' },
+              { status: 404 },
+            )
+          }
+
+          return holidayPage(records.slice(5), 6, null, 'previous')
+        }
+
+        return holidayPage(
+          records.slice(0, 5),
+          pageRemoved ? 5 : 6,
+          pageRemoved ? null : 'next',
+        )
+      }),
+    )
+
+    render(<HolidayManagement />)
+    await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
+
+    await screen.findByText('Page recovery record 1')
+
+    await user.click(screen.getByRole('button', {
+      name: 'صفحه بعد',
+    }))
+
+    await screen.findByText('Page recovery record 6')
+
+    pageRemoved = true
+
+    await user.click(screen.getByRole('button', {
+      name: 'تازه‌سازی تعطیلی‌ها',
+    }))
+
+    await screen.findByText('Page recovery record 1')
+
+    expect(screen.getByRole('button', {
+      name: 'صفحه قبل',
+    })).toBeDisabled()
+
+    expect(screen.getByRole('button', {
+      name: 'صفحه بعد',
+    })).toBeDisabled()
+
+    expect(screen.queryByText('Invalid page.')).not.toBeInTheDocument()
+  })
+
+
+
+  it('recovers pagination after cancelling the last active holiday on page two', async () => {
+    const user = userEvent.setup()
+    let cancelled = false
+    let cancelCount = 0
+
+    const records = Array.from({ length: 6 }, (_, index) => ({
+      id: index + 1,
+      date: '2025-11-25',
+      description: `Cancellation record ${index + 1}`,
+      is_active: true,
+      created_by: null,
+      cancelled_by: null,
+      cancelled_at: null,
+    }))
+
+    server.use(
+      http.get('*/api/v1/menus/holidays', ({ request }) => {
+        const params = new URL(request.url).searchParams
+
+        const filtered = records.filter((row) =>
+          !(cancelled && row.id === 6 && params.get('status') === 'active'),
+        )
+
+        if (params.get('page') === '2') {
+          if (filtered.length <= 5) {
+            return HttpResponse.json(
+              { code: 'invalid_page', detail: 'Invalid page.' },
+              { status: 404 },
+            )
+          }
+
+          return holidayPage(filtered.slice(5), 6, null, 'previous')
+        }
+
+        return holidayPage(
+          filtered.slice(0, 5),
+          filtered.length,
+          filtered.length > 5 ? 'next' : null,
+        )
+      }),
+      http.get('*/api/v1/menus/holidays/6/cancel-preview', () =>
+        HttpResponse.json({
+          id: 6,
+          date: '2025-11-25',
+          reservation_count: 2,
+          affected_users: 2,
+          total_toman: 200000,
+        }),
+      ),
+      http.post('*/api/v1/menus/holidays/6/cancel', () => {
+        cancelled = true
+        cancelCount += 1
+
+        return HttpResponse.json({
+          id: 6,
+          is_active: false,
+          restored_count: 2,
+        })
+      }),
+    )
+
+    render(<HolidayManagement />)
+    await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
+    await screen.findByText('Cancellation record 1')
+
+    await user.click(screen.getByRole('button', { name: 'فعال' }))
+
+    await screen.findByText('Cancellation record 1')
+
+    await user.click(screen.getByRole('button', { name: 'صفحه بعد' }))
+    await screen.findByText('Cancellation record 6')
+
+    await user.click(screen.getByRole('button', { name: 'لغو تعطیلی' }))
+
+    await user.click(await screen.findByRole('button', {
+      name: 'تأیید لغو تعطیلی',
+    }))
+
+    await screen.findByText('Cancellation record 1')
+
+    expect(cancelCount).toBe(1)
+
+    expect(screen.getByText(
+      'تعطیلی لغو شد و ۲ رزرو بازیابی شد.',
+    )).toBeInTheDocument()
+
+    expect(screen.getByRole('button', {
+      name: 'صفحه قبل',
+    })).toBeDisabled()
+
+    expect(screen.getByRole('button', {
+      name: 'صفحه بعد',
+    })).toBeDisabled()
+
+    expect(screen.queryByText('Invalid page.')).not.toBeInTheDocument()
+    expect(screen.queryByText('Cancellation record 6')).not.toBeInTheDocument()
+
+    expect(screen.getByRole('button', {
+      name: 'فعال',
+    })).toHaveAttribute('aria-pressed', 'true')
+  })
+
+  it('preserves the current page after a temporary server failure', async () => {
+    const user = userEvent.setup()
+    let unavailable = false
+    const requests: string[] = []
+
+    const records = Array.from({ length: 6 }, (_, index) => ({
+      id: index + 1,
+      date: '2025-11-25',
+      description: `Refresh record ${index + 1}`,
+      is_active: true,
+      created_by: null,
+      cancelled_by: null,
+      cancelled_at: null,
+    }))
+
+    server.use(
+      http.get('*/api/v1/menus/holidays', ({ request }) => {
+        const page = new URL(request.url).searchParams.get('page') ?? '1'
+
+        requests.push(page)
+
+        if (unavailable) {
+          return HttpResponse.json(
+            { detail: 'Temporary server error' },
+            { status: 503 },
+          )
+        }
+
+        return page === '2'
+          ? holidayPage(records.slice(5), 6, null, 'previous')
+          : holidayPage(records.slice(0, 5), 6, 'next')
+      }),
+    )
+
+    render(<HolidayManagement />)
+    await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
+    await screen.findByText('Refresh record 1')
+
+    await user.click(screen.getByRole('button', { name: 'صفحه بعد' }))
+    await screen.findByText('Refresh record 6')
+
+    unavailable = true
+
+    await user.click(screen.getByRole('button', {
+      name: 'تازه‌سازی تعطیلی‌ها',
+    }))
+
+    await screen.findByText('Temporary server error')
+
+    expect(screen.queryByRole('button', {
+      name: 'لغو تعطیلی',
+    })).not.toBeInTheDocument()
+
+    expect(requests).toEqual(['1', '2', '2'])
+
+    unavailable = false
+
+    await user.click(screen.getByRole('button', {
+      name: 'تازه‌سازی تعطیلی‌ها',
+    }))
+
+    await screen.findByText('Refresh record 6')
+
+    expect(requests).toEqual(['1', '2', '2', '2'])
+    expect(screen.queryByText('Temporary server error')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'صفحه قبل' })).toBeEnabled()
+  })
+
 })
