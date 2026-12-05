@@ -5,7 +5,7 @@ from django.urls import reverse
 from core.models import Building, CustomUser, Department
 from core.roles import HR_FOOD_ROLE
 from core.services import create_employee
-from food.models import Food, MenuCategory, MenuStatus
+from food.models import Food, Menu, MenuCategory, MenuStatus
 
 
 def create_hr_food_user() -> CustomUser:
@@ -71,6 +71,36 @@ class FoodAPITests(TestCase):
 
         assert response.status_code == 400
         assert 'status' in response.json()
+
+    def test_menu_rejects_direct_holiday_status(self):
+        self.client.force_login(create_hr_food_user())
+
+        food = Food.objects.create(
+            name='Holiday status test',
+            price=100_000,
+            container_price=10_000,
+        )
+
+        category = MenuCategory.objects.create(
+            name='Holiday status category',
+            slug='holiday-status-test',
+        )
+
+        response = self.client.post(
+            reverse('menu-list'),
+            {
+                'date': '2099-01-05',
+                'food': food.pk,
+                'category': category.pk,
+                'status': 'hol',
+            },
+        )
+
+        assert response.status_code == 400
+        assert 'status' in response.json()
+        assert not Menu.objects.filter(
+            category=category,
+        ).exists()
 
     def test_catalog_rejects_negative_price(self):
         self.client.force_login(create_hr_food_user())

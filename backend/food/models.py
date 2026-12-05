@@ -65,6 +65,7 @@ class MenuStatus(models.TextChoices):
     AVAILABLE = 'avl', 'Available'
     RESERVED = 'res', 'Reserved'
     CANCELLED = 'can', 'Cancelled'
+    HOLIDAY = 'hol', 'Holiday'
 
 
 class MenuCategory(TimeStampedModel):
@@ -92,7 +93,7 @@ class Menu(TimeStampedModel):
     )
     status = models.CharField(
         max_length=3,
-        choices=MenuStatus.choices,
+        choices=[choice for choice in MenuStatus.choices if choice[0] != MenuStatus.HOLIDAY],
         default=MenuStatus.AVAILABLE,
     )
 
@@ -106,6 +107,12 @@ class Menu(TimeStampedModel):
 
     def __str__(self) -> str:
         return f'{self.date} [{self.category}]: {self.food}'
+
+    @property
+    def effective_status(self) -> str:
+        from food.menu_status import effective_menu_status
+
+        return effective_menu_status(self)
 
     def save(self, *args, **kwargs) -> None:
         if self.food_price is None:

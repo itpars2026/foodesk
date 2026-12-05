@@ -182,7 +182,11 @@ class PersonalHistorySubsidyTests(TestCase):
         )
 
         summary = workbook['خلاصه ماهانه']
-        self.assertEqual(summary.max_column, 9)
+        self.assertEqual(summary.max_column, 10)
+        self.assertEqual(
+            summary.cell(1, 10).value,
+            'لغوشده به علت تعطیلی',
+        )
         self.assertEqual(summary.cell(1, 9).value, 'جمع کل (تومان)')
 
         self.assertEqual(summary.max_row, 4)

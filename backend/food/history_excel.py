@@ -136,6 +136,7 @@ def export_full_history(queryset, person_id):
             'جمع مخلفات (تومان)',
             'جمع کل (تومان)',
             *(['وضعیت سوبسید'] if settings.MONTHLY_SUBSIDY_ENABLED else []),
+            'لغوشده به علت تعطیلی',
         ]
     )
 
@@ -152,7 +153,7 @@ def export_full_history(queryset, person_id):
         'مبلغ قلم (تومان)',
         'جمع رزرو (تومان)',
     ]
-    details.append(headers)
+    details.append([*headers, 'علت لغو'])
 
     versions.append(
         [
@@ -162,6 +163,7 @@ def export_full_history(queryset, person_id):
             *headers[2:],
             'نسخه فعلی',
             'نسخه لغوشده',
+            'علت لغو',
         ]
     )
 
@@ -176,6 +178,7 @@ def export_full_history(queryset, person_id):
             monthly[month] = {
                 'active': 0,
                 'cancelled': 0,
+                'holiday_cancelled': 0,
                 'food_count': 0,
                 'food_amount': 0,
                 'side_amount': 0,
@@ -188,6 +191,9 @@ def export_full_history(queryset, person_id):
 
         if not active:
             totals['cancelled'] += 1
+
+            if current is not None and current.is_cancelled and current.cancelled_by_holiday_id is not None:
+                totals['holiday_cancelled'] += 1
         else:
             totals['active'] += 1
             totals['food_count'] += current.food_quantity
@@ -212,6 +218,10 @@ def export_full_history(queryset, person_id):
             )
             total = item.total_price if is_active else 0
 
+            cancellation_reason = ''
+            if item.is_cancelled:
+                cancellation_reason = 'تعطیل سازمانی' if item.cancelled_by_holiday_id is not None else 'علت ثبت نشده'
+
             base = [
                 date_text,
                 reservation.pk,
@@ -230,6 +240,7 @@ def export_full_history(queryset, person_id):
                         0,
                         0,
                         0,
+                        cancellation_reason,
                     ]
                 ]
 
@@ -242,6 +253,7 @@ def export_full_history(queryset, person_id):
                     item.food_price,
                     item.food_price * item.food_quantity,
                     total,
+                    cancellation_reason,
                 ]
             ]
 
@@ -256,6 +268,7 @@ def export_full_history(queryset, person_id):
                             unit,
                             amount,
                             total,
+                            cancellation_reason,
                         ]
                     )
 
@@ -283,9 +296,10 @@ def export_full_history(queryset, person_id):
                         row[1],
                         item.pk,
                         jdatetime.datetime.fromgregorian(datetime=item.datetime_created).strftime('%Y/%m/%d %H:%M:%S'),
-                        *row[2:],
+                        *row[2:-1],
                         'بله' if item.is_current else 'خیر',
                         'بله' if item.is_cancelled else 'خیر',
+                        row[-1],
                     ]
                 )
 
@@ -316,20 +330,21 @@ def export_full_history(queryset, person_id):
                 totals['side_amount'] + totals['drink_amount'],
                 totals['total'],
                 *([subsidy_statuses[month]] if settings.MONTHLY_SUBSIDY_ENABLED else []),
+                totals['holiday_cancelled'],
             ]
         )
 
     style_sheet(
         summary,
-        [18, 18, 18, 18, 25, 26, 26, 26, 25] + ([22] if settings.MONTHLY_SUBSIDY_ENABLED else []),
+        [18, 18, 18, 18, 25, 26, 26, 26, 25] + ([22] if settings.MONTHLY_SUBSIDY_ENABLED else []) + [26],
     )
     style_sheet(
         details,
-        [18, 16, 27, 19, 20, 18, 27, 13, 25, 25, 25],
+        [18, 16, 27, 19, 20, 18, 27, 13, 25, 25, 25, 24],
     )
     style_sheet(
         versions,
-        [18, 16, 17, 23, 27, 19, 20, 18, 27, 13, 25, 25, 25, 17, 17],
+        [18, 16, 17, 23, 27, 19, 20, 18, 27, 13, 25, 25, 25, 17, 17, 24],
     )
 
     output = BytesIO()

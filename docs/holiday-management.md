@@ -136,3 +136,48 @@ Local regression results recorded on 2026-12-05:
 - Strict OpenAPI validation: passed.
 
 Actual candidate deployment to Staging remains pending.
+
+## Effective menu status and Excel reporting
+
+`MenuStatus.HOLIDAY` (`hol`) represents an effective menu status
+derived from an active organizational holiday.
+
+- The Holiday model remains the source of truth.
+- The original persisted Menu.status is preserved.
+- Direct assignment of `hol` through the menu API is rejected.
+- Weekly menu API responses expose the effective status.
+- Revoking a holiday restores the original effective menu status.
+- No database schema migration is required.
+
+### Excel exports
+
+Daily reservation, procurement and building delivery sheets include
+a menu status column.
+
+Active holidays appear with zero food, side and drink quantities,
+including dates without a configured menu.
+
+Holiday-only rows do not represent actual employee reservations
+or building deliveries.
+
+Personal history exports include the cancellation reason and
+monthly counts of reservations cancelled by organizational holidays.
+
+Historical holiday cancellation reasons remain visible after
+reservation restoration.
+
+Cancellation records without holiday attribution are not
+automatically classified as manual cancellations.
+
+Monthly subsidy rules and financial snapshot calculations
+remain unchanged.
+
+### Local validation
+
+- Backend: 287 tests passed.
+- Frontend: 163 tests passed across 26 test files.
+- Ruff, ESLint, TypeScript and production build passed.
+- Strict OpenAPI validation passed.
+- Migration check: no changes detected.
+
+Browser-based Staging acceptance and Excel verification are pending.
