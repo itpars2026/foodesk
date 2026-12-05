@@ -13,6 +13,7 @@ REQUIRED_JOBS = {
     "Backend CI / Backend | Ruff",
     "Frontend CI / Frontend | Vitest",
     "Frontend CI / Frontend | ESLint & TypeScript",
+    "Deployment Scripts CI / Validate deployment scripts",
     "Publish | backend",
     "Publish | frontend",
 }
@@ -86,6 +87,7 @@ def main():
             print(f"WORKFLOW_RUN_ID={run['id']}")
             print("BACKEND_CI=SUCCESS")
             print("FRONTEND_CI=SUCCESS")
+            print("DEPLOYMENT_SCRIPTS_CI=SUCCESS")
             print("BACKEND_PUBLISH=SUCCESS")
             print("FRONTEND_PUBLISH=SUCCESS")
             print("CI_RELEASE_AUTHORIZED=YES")
