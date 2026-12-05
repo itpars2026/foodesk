@@ -2,13 +2,17 @@
 
 ## Deployment status
 
-Production database hardening has been implemented
-and rehearsed in two isolated recovery environments.
+Production database hardening completed successfully
+on 2026-12-05.
 
-The live Production database has not yet been converted
-to the restricted three-role architecture.
+Production and Staging run release:
 
-Production deployment remains disabled by default.
+    685300c9ca10b6b217c14a1d6a73d1a7b01dfd6d
+
+Production workflow run: 47528129942
+Staging workflow run: 47527474554
+
+Both deployment gates are disabled by default.
 
 ## Infrastructure
 
@@ -190,32 +194,29 @@ Verify:
 
 Reset deployment approvals after verification.
 
-## Administrative password rotation
+## Final verification
 
-Rotate the original database administrative password
-after the initial cutover has been verified.
-
-Coordinate PostgreSQL password rotation with the
-administrative password secret file.
-
-Verify authentication before removing the previous
-protected recovery material.
-
-Do not rotate credentials through an unreviewed
-automatic deployment step.
+- All six application containers healthy.
+- All 54 database migrations applied.
+- All three holiday protection triggers enabled.
+- Both restricted database roles verified.
+- Runtime and migrator SCRAM authentication verified.
+- Final pre-deployment database backup restored successfully.
+- All 1,433 reservations preserved.
+- All 1,893 reservation revisions preserved.
+- Reservation and reservation-history fingerprints matched.
+- No financial difference in the before/after SQL audit.
+- Maintenance mode disabled.
+- Recovery guard absent.
+- Temporary deployment approvals removed.
+- Main CI/CD workflow re-enabled.
+- Production and Staging deployment gates disabled.
 
 ## Verification limitations
 
-Recovery rehearsals validated database restoration,
-role separation, migrations and data integrity.
+Complete infrastructure disaster recovery, media recovery,
+secret recovery and off-site backup validation remain
+separate tasks.
 
-Deployment E2E tests use simulated Docker operations.
-
-The complete Production bootstrap with actual Production
-secrets has not yet been executed.
-
-Database recovery alone does not demonstrate complete
-infrastructure disaster recovery.
-
-Media, secret recovery, off-site backup availability
-and full server reconstruction require separate validation.
+The existing administrative credential remains unchanged
+by operational decision.

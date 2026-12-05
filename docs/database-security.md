@@ -2,13 +2,23 @@
 
 ## Current deployment status
 
-The three-role database architecture is active in Staging.
+The three-role PostgreSQL architecture is active
+in both Production and Staging.
 
-Production role separation has been implemented and
-verified in two isolated recovery rehearsals.
+Production hardening was completed successfully
+on 2026-12-05.
 
-Live Production migration to this architecture is pending.
-Do not assume Production already uses restricted database roles.
+Deployed release:
+
+    685300c9ca10b6b217c14a1d6a73d1a7b01dfd6d
+
+Production deployment workflow run:
+
+    47528129942
+
+Both restricted roles use SCRAM authentication.
+All 28 public tables and 27 sequences are owned
+by foodesk_migrator.
 
 ## Database roles
 
@@ -99,10 +109,6 @@ Docker Compose secrets do not encrypt their source files at rest.
 
 ## Remaining work
 
-- Complete final Staging operational acceptance.
-- Apply role separation to live Production.
-- Verify Production bootstrap with actual secrets.
-- Rotate the legacy administrative password.
 - Review table-specific runtime privileges.
 - Verify complete infrastructure disaster recovery.
 
