@@ -1,9 +1,11 @@
-import { render, screen, within } from '@testing-library/react'
+import { act, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { waitFor } from '@testing-library/react'
 
+import { RESERVATIONS_CHANGED_EVENT } from '../api/client'
+import * as apiModule from '../api/client'
 import type { Reservation, ReservationItem } from '../api/types'
 import { mockSubsidyFeature, renderWithBranding } from '../test/featureFlags'
 import { server } from '../test/server'
@@ -327,4 +329,187 @@ describe('HistoryPage reservation snapshots', () => {
     ).not.toBeInTheDocument()
   })
 
+
+  it('refreshes reservation status after reservation changes', async () => {
+    let historyRequests = 0
+
+    const reservation: Reservation = {
+      id: 901,
+      menu: 101,
+      menu_date: '2026-11-12',
+      food_name: 'غذای تست تازه‌سازی',
+      status: 'res',
+      current_item: baseItem,
+      history: [baseItem],
+      total_price: 200_000,
+    }
+
+    server.use(
+      http.get('*/api/v1/reservations', () => {
+        historyRequests += 1
+
+        if (historyRequests === 1) {
+          return HttpResponse.json([reservation])
+        }
+
+        return HttpResponse.json([{
+          ...reservation,
+          status: 'can',
+          total_price: 0,
+          current_item: {
+            ...baseItem,
+            is_cancelled: true,
+            total_price: 0,
+          },
+        }])
+      }),
+    )
+
+    render(<HistoryPage />)
+
+    expect(await screen.findByText(
+      'غذای تست تازه‌سازی',
+    )).toBeInTheDocument()
+
+    expect(screen.getByText('رزرو فعال')).toBeInTheDocument()
+
+    await act(async () => {
+      window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT))
+    })
+
+    await waitFor(() => {
+      expect(historyRequests).toBe(2)
+      expect(screen.queryByText('رزرو فعال')).not.toBeInTheDocument()
+    })
+  })
+
+  it('ignores stale reservation responses after a newer refresh', async () => {
+    const reservation: Reservation = {
+      id: 902,
+      menu: 101,
+      menu_date: '2026-11-12',
+      food_name: 'رزرو قدیمی آزمایشی',
+      status: 'res',
+      current_item: baseItem,
+      history: [baseItem],
+      total_price: 200_000,
+    }
+
+    let resolveOld!: (value: Reservation[]) => void
+    const oldResponse = new Promise<Reservation[]>((resolve) => {
+      resolveOld = resolve
+    })
+
+    const freshReservation: Reservation = {
+      ...reservation,
+      food_name: 'رزرو جدید آزمایشی',
+    }
+
+    const apiSpy = vi.spyOn(apiModule, 'api')
+
+    apiSpy
+      .mockImplementationOnce(<T,>() => oldResponse as Promise<T>)
+      .mockImplementationOnce(<T,>() =>
+        Promise.resolve([freshReservation]) as Promise<T>,
+      )
+
+    try {
+      render(<HistoryPage />)
+
+      await waitFor(() => {
+        expect(apiSpy).toHaveBeenCalledTimes(1)
+      })
+
+      await act(async () => {
+        window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT))
+      })
+
+      expect(await screen.findByText(
+        'رزرو جدید آزمایشی',
+      )).toBeInTheDocument()
+
+      await act(async () => {
+        resolveOld([reservation])
+        await oldResponse
+      })
+
+      expect(screen.getByText(
+        'رزرو جدید آزمایشی',
+      )).toBeInTheDocument()
+
+      expect(screen.queryByText(
+        'رزرو قدیمی آزمایشی',
+      )).not.toBeInTheDocument()
+
+      expect(apiSpy).toHaveBeenCalledTimes(2)
+    } finally {
+      resolveOld([reservation])
+      apiSpy.mockRestore()
+    }
+  })
+
+  it('preserves previous reservations when refresh fails', async () => {
+    let historyRequests = 0
+
+    const reservation: Reservation = {
+      id: 903,
+      menu: 101,
+      menu_date: '2026-11-12',
+      food_name: 'رزرو محفوظ آزمایشی',
+      status: 'res',
+      current_item: baseItem,
+      history: [baseItem],
+      total_price: 200_000,
+    }
+
+    server.use(
+      http.get('*/api/v1/reservations', () => {
+        historyRequests += 1
+
+        if (historyRequests === 2) {
+          return HttpResponse.json(
+            { detail: 'خطای آزمایشی تازه‌سازی' },
+            { status: 503 },
+          )
+        }
+
+        return HttpResponse.json([reservation])
+      }),
+    )
+
+    render(<HistoryPage />)
+
+    expect(await screen.findByText(
+      'رزرو محفوظ آزمایشی',
+    )).toBeInTheDocument()
+
+    await act(async () => {
+      window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT))
+    })
+
+    expect(await screen.findByText(
+      'خطای آزمایشی تازه‌سازی',
+    )).toBeInTheDocument()
+
+    expect(await screen.findByText(
+      'رزرو محفوظ آزمایشی',
+    )).toBeInTheDocument()
+
+    expect(screen.getByText('رزرو فعال')).toBeInTheDocument()
+    expect(historyRequests).toBe(2)
+
+    await act(async () => {
+      window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT))
+    })
+
+    await waitFor(() => {
+      expect(historyRequests).toBe(3)
+      expect(screen.queryByText(
+        'خطای آزمایشی تازه‌سازی',
+      )).not.toBeInTheDocument()
+      expect(screen.getByText(
+        'رزرو محفوظ آزمایشی',
+      )).toBeInTheDocument()
+    })
+  })
 })

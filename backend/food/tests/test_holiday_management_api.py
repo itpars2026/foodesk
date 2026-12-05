@@ -15,6 +15,17 @@ from food.services import ReservationService
 
 
 class HolidayManagementAPITests(TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+
+        # The existing 2099 test fixtures must be in the simulated past.
+        clock = patch(
+            'django.utils.timezone.localdate',
+            return_value=date(2100, 1, 1),
+        )
+        clock.start()
+        self.addCleanup(clock.stop)
+
     @classmethod
     def setUpTestData(cls):
         user_model = get_user_model()
@@ -52,6 +63,263 @@ class HolidayManagementAPITests(TestCase):
             food=food,
             category=category,
         )
+
+    def test_future_holiday_dates_are_rejected_by_api(self):
+        from unittest.mock import patch
+
+        client = APIClient()
+        client.force_authenticate(user=self.hr)
+
+        with patch(
+            'django.utils.timezone.localdate',
+            return_value=date(2098, 1, 1),
+        ):
+            preview = client.get(
+                '/api/v1/menus/holidays/preview',
+                {'date': self.day.isoformat()},
+            )
+            creation = client.post(
+                '/api/v1/menus/holidays',
+                {
+                    'date': self.day.isoformat(),
+                    'description': 'Future holiday not allowed',
+                },
+                format='json',
+            )
+
+        self.assertEqual(preview.status_code, 400, preview.data)
+        self.assertEqual(creation.status_code, 400, creation.data)
+        self.assertFalse(Holiday.objects.filter(date=self.day).exists())
+
+    def test_database_rejects_invalid_holiday_state_updates(self):
+        from django.db import DatabaseError, transaction
+        from django.utils import timezone
+
+        from datetime import date
+
+        holiday = Holiday.objects.create(
+            date=date(2020, 1, 2),
+            description='State integrity test',
+            created_by=self.hr,
+        )
+
+        invalid_updates = [
+            {'is_active': False},
+            {'cancelled_by': self.hr},
+            {'cancelled_at': timezone.now()},
+            {'is_active': False, 'cancelled_by': self.hr},
+            {'is_active': False, 'cancelled_at': timezone.now()},
+        ]
+
+        for update_values in invalid_updates:
+            with self.subTest(update=update_values), self.assertRaises(DatabaseError), transaction.atomic():
+                Holiday.objects.filter(pk=holiday.pk).update(**update_values)
+
+        holiday.refresh_from_db()
+        self.assertTrue(holiday.is_active)
+        self.assertIsNone(holiday.cancelled_by_id)
+        self.assertIsNone(holiday.cancelled_at)
+
+        # A valid state transition is allowed by the database.
+        # The production API must still use the restoration service.
+        Holiday.objects.filter(pk=holiday.pk).update(
+            is_active=False,
+            cancelled_by=self.hr,
+            cancelled_at=timezone.now(),
+        )
+
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            Holiday.objects.filter(pk=holiday.pk).update(
+                is_active=True,
+            )
+
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            Holiday.objects.filter(pk=holiday.pk).update(
+                cancelled_by=None,
+            )
+
+        with self.assertRaises(DatabaseError), transaction.atomic():
+            Holiday.objects.filter(pk=holiday.pk).update(
+                cancelled_at=timezone.now(),
+            )
+
+        holiday.refresh_from_db()
+        self.assertFalse(holiday.is_active)
+        self.assertEqual(holiday.cancelled_by_id, self.hr.pk)
+        self.assertIsNotNone(holiday.cancelled_at)
+
+    def test_database_rejects_invalid_holiday_insert(self):
+        from django.db import IntegrityError, transaction
+        from django.utils import timezone
+
+        invalid_states = [
+            {'is_active': False},
+            {
+                'is_active': False,
+                'cancelled_by': self.hr,
+                'cancelled_at': timezone.now(),
+            },
+            {'cancelled_by': self.hr},
+            {'cancelled_at': timezone.now()},
+        ]
+
+        for values in invalid_states:
+            with (
+                self.subTest(values=values),
+                self.assertRaises(IntegrityError) as error,
+                transaction.atomic(),
+            ):
+                Holiday.objects.bulk_create(
+                    [
+                        Holiday(
+                            date=self.day,
+                            description='Invalid holiday state',
+                            created_by=self.hr,
+                            **values,
+                        ),
+                    ]
+                )
+
+            self.assertEqual(
+                error.exception.__cause__.sqlstate,
+                '23514',
+            )
+
+        self.assertFalse(Holiday.objects.filter(date=self.day).exists())
+
+    def test_database_rejects_cancellation_before_restoration(self):
+        from django.db import IntegrityError, transaction
+        from django.utils import timezone
+
+        from datetime import UTC, datetime
+        from unittest.mock import patch
+
+        from food.services import restore_reservations_for_cancelled_holiday
+
+        reservation = ReservationService.create(
+            self.employee,
+            [
+                {
+                    'menu': self.menu,
+                    'building': self.building,
+                },
+            ],
+            cutoff_hour=10,
+        )[0]
+
+        original_total = reservation.total_price
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Database financial guard',
+            created_by=self.hr,
+        )
+
+        reservation.refresh_from_db()
+
+        self.assertEqual(
+            reservation.status,
+            Reservation.Status.CANCELLED,
+        )
+        self.assertEqual(reservation.total_price, 0)
+        self.assertEqual(
+            reservation.current_item.cancelled_by_holiday_id,
+            holiday.pk,
+        )
+
+        with self.assertRaises(IntegrityError) as error, transaction.atomic():
+            Holiday.objects.filter(pk=holiday.pk).update(
+                is_active=False,
+                cancelled_by=self.hr,
+                cancelled_at=timezone.now(),
+            )
+
+        self.assertEqual(
+            error.exception.__cause__.sqlstate,
+            '23514',
+        )
+
+        holiday.refresh_from_db()
+        reservation.refresh_from_db()
+
+        self.assertTrue(holiday.is_active)
+        self.assertIsNone(holiday.cancelled_by_id)
+        self.assertIsNone(holiday.cancelled_at)
+        self.assertEqual(reservation.total_price, 0)
+        self.assertEqual(reservation.items.count(), 2)
+
+        with patch(
+            'food.services._local_now',
+            return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
+        ):
+            restored_count = restore_reservations_for_cancelled_holiday(
+                holiday.pk,
+                cancelled_by=self.hr,
+            )
+
+        self.assertEqual(restored_count, 1)
+
+        holiday.refresh_from_db()
+        reservation.refresh_from_db()
+
+        self.assertFalse(holiday.is_active)
+        self.assertEqual(
+            reservation.status,
+            Reservation.Status.RESERVED,
+        )
+        self.assertEqual(reservation.total_price, original_total)
+        self.assertEqual(reservation.items.count(), 3)
+        self.assertIsNone(reservation.current_item.cancelled_by_holiday_id)
+
+    def test_database_rejects_physical_holiday_deletion(self):
+        from django.db import DatabaseError, connection, transaction
+
+        from datetime import date
+
+        holiday = Holiday.objects.create(
+            date=date(2020, 1, 1),
+            description='Protected audit record',
+            created_by=self.hr,
+        )
+
+        with self.assertRaises(DatabaseError), transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute(
+                'DELETE FROM food_holiday WHERE id = %s',
+                [holiday.pk],
+            )
+
+        self.assertTrue(Holiday.objects.filter(pk=holiday.pk).exists())
+
+    def test_admin_cannot_delete_holiday(self):
+        from django.contrib import admin
+        from django.test import RequestFactory
+
+        holiday_admin = admin.site._registry[Holiday]
+        request = RequestFactory().get('/admin/food/holiday/')
+        request.user = self.hr
+
+        self.assertFalse(holiday_admin.has_delete_permission(request))
+        self.assertFalse(holiday_admin.has_delete_permission(request, None))
+
+    def test_admin_form_rejects_future_holiday(self):
+        from unittest.mock import patch
+
+        from food.forms import HolidayAdminForm
+        from food.jalali import format_jalali_date
+
+        with patch(
+            'django.utils.timezone.localdate',
+            return_value=date(2098, 1, 1),
+        ):
+            form = HolidayAdminForm(
+                data={
+                    'date': format_jalali_date(self.day),
+                    'description': 'Future admin holiday',
+                }
+            )
+            self.assertFalse(form.is_valid())
+
+        self.assertIn('date', form.errors)
 
     def test_api_records_authenticated_holiday_creator(self):
         client = APIClient()
@@ -241,6 +509,223 @@ class HolidayManagementAPITests(TestCase):
         self.assertEqual(holiday.description, 'Updated description')
         self.assertIsNone(holiday.created_by_id)
 
+    def test_cancel_holiday_preview_is_read_only_and_uses_snapshot(self):
+        from datetime import date
+        from unittest.mock import patch
+
+        reservation = ReservationService.create(
+            self.employee,
+            [{'menu': self.menu, 'building': self.building}],
+            cutoff_hour=10,
+        )[0]
+
+        original_total = reservation.total_price
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Preview historical restoration',
+            created_by=self.hr,
+        )
+
+        Food.objects.filter(pk=self.menu.food_id).update(
+            price=900_000,
+        )
+
+        reservation.refresh_from_db()
+        self.assertEqual(reservation.status, Reservation.Status.CANCELLED)
+        self.assertEqual(reservation.items.count(), 2)
+
+        client = APIClient()
+        client.force_authenticate(user=self.hr)
+
+        with patch(
+            'django.utils.timezone.localdate',
+            return_value=date(2100, 1, 1),
+        ):
+            response = client.get(f'/api/v1/menus/holidays/{holiday.pk}/cancel-preview')
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['id'], holiday.pk)
+        self.assertEqual(response.data['date'], self.day.isoformat())
+        self.assertEqual(response.data['reservation_count'], 1)
+        self.assertEqual(response.data['affected_users'], 1)
+        self.assertEqual(response.data['total_toman'], original_total)
+
+        holiday.refresh_from_db()
+        reservation.refresh_from_db()
+
+        self.assertTrue(holiday.is_active)
+        self.assertIsNone(holiday.cancelled_by_id)
+        self.assertIsNone(holiday.cancelled_at)
+
+        self.assertEqual(reservation.status, Reservation.Status.CANCELLED)
+        self.assertEqual(reservation.total_price, 0)
+        self.assertEqual(reservation.items.count(), 2)
+
+        current = reservation.current_item
+        self.assertTrue(current.is_cancelled)
+        self.assertEqual(current.cancelled_by_holiday_id, holiday.pk)
+
+    def test_cancel_holiday_api_restores_reservation(self):
+        from datetime import UTC, datetime
+        from unittest.mock import patch
+
+        reservation = ReservationService.create(
+            self.employee,
+            [{'menu': self.menu, 'building': self.building}],
+            cutoff_hour=10,
+        )[0]
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Holiday cancellation API',
+            created_by=self.hr,
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=self.hr)
+
+        with patch(
+            'food.services._local_now',
+            return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
+        ):
+            response = client.post(
+                f'/api/v1/menus/holidays/{holiday.pk}/cancel',
+                {},
+                format='json',
+            )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['restored_count'], 1)
+
+        holiday.refresh_from_db()
+        reservation.refresh_from_db()
+
+        self.assertFalse(holiday.is_active)
+        self.assertEqual(holiday.cancelled_by_id, self.hr.pk)
+        self.assertEqual(reservation.status, Reservation.Status.RESERVED)
+        self.assertEqual(reservation.items.count(), 3)
+
+    def test_cancel_holiday_publishes_notification_after_commit(self):
+        from datetime import UTC, datetime
+        from unittest.mock import patch
+
+        from core.notifications import publish_system_notification
+
+        reservation = ReservationService.create(
+            self.employee,
+            [{'menu': self.menu, 'building': self.building}],
+            cutoff_hour=10,
+        )[0]
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Holiday notification verification',
+            created_by=self.hr,
+        )
+
+        original_notification = publish_system_notification(
+            event_key=f'holiday:{holiday.pk}',
+            title='اطلاعیه تعطیلی',
+            message='روز تعطیل اعلام شده است.',
+            send_to_all=True,
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=self.hr)
+
+        with (
+            patch(
+                'food.services._local_now',
+                return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
+            ),
+            self.captureOnCommitCallbacks(execute=True),
+        ):
+            response = client.post(
+                f'/api/v1/menus/holidays/{holiday.pk}/cancel',
+                {},
+                format='json',
+            )
+
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(response.data['restored_count'], 1)
+
+        original_notification.refresh_from_db()
+        self.assertFalse(original_notification.is_active)
+
+        notification = Notification.objects.get(
+            event_key=f'holiday-cancelled:{holiday.pk}',
+        )
+
+        self.assertTrue(notification.is_active)
+        self.assertTrue(notification.send_to_all)
+        self.assertIn('لغو', notification.title)
+        self.assertIn('بازگردانده', notification.message)
+
+        self.assertTrue(
+            NotificationRecipient.objects.filter(
+                notification=notification,
+                user=self.employee,
+            ).exists()
+        )
+
+        holiday.refresh_from_db()
+        reservation.refresh_from_db()
+
+        self.assertFalse(holiday.is_active)
+        self.assertEqual(reservation.status, Reservation.Status.RESERVED)
+
+    def test_employee_cannot_cancel_holiday(self):
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Permission verification',
+            created_by=self.hr,
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=self.employee)
+
+        response = client.post(
+            f'/api/v1/menus/holidays/{holiday.pk}/cancel',
+            {},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        holiday.refresh_from_db()
+        self.assertTrue(holiday.is_active)
+
+    def test_holiday_state_cannot_change_via_direct_save(self):
+        from django.core.exceptions import ValidationError
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='State protection',
+            created_by=self.hr,
+        )
+
+        holiday.is_active = False
+        with self.assertRaises(ValidationError):
+            holiday.save()
+
+        holiday.refresh_from_db()
+        self.assertTrue(holiday.is_active)
+
+        holiday.cancelled_by = self.hr
+        with self.assertRaises(ValidationError):
+            holiday.save()
+
+        holiday.refresh_from_db()
+        self.assertIsNone(holiday.cancelled_by_id)
+
+        holiday.description = 'Updated description'
+        holiday.save()
+        holiday.refresh_from_db()
+
+        self.assertEqual(holiday.description, 'Updated description')
+        self.assertTrue(holiday.is_active)
+
     def test_employee_cannot_manage_holidays(self):
         client = APIClient()
         client.force_authenticate(user=self.employee)
@@ -365,7 +850,7 @@ class HolidayManagementAPITests(TestCase):
         driver_error = Exception('Duplicate holiday date')
         driver_error.sqlstate = '23505'
         driver_error.diag = SimpleNamespace(
-            constraint_name='food_holiday_date_key',
+            constraint_name='unique_active_holiday_date',
         )
 
         database_error = IntegrityError('duplicate key')
@@ -499,6 +984,85 @@ class HolidayManagementAPITests(TestCase):
             ).count(),
             200,
         )
+
+    def test_api_can_recreate_revoked_holiday(self):
+        from datetime import UTC, datetime
+        from unittest.mock import patch
+
+        client = APIClient()
+        client.force_authenticate(user=self.hr)
+
+        url = '/api/v1/menus/holidays'
+
+        payload = {
+            'date': self.day.isoformat(),
+            'description': 'تعطیلی اول',
+        }
+
+        first = client.post(url, payload, format='json')
+
+        self.assertEqual(first.status_code, 201, first.data)
+        first_id = first.data['id']
+
+        with patch(
+            'food.services._local_now',
+            return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
+        ):
+            cancelled = client.post(
+                f'{url}/{first_id}/cancel',
+                {},
+                format='json',
+            )
+
+        self.assertEqual(cancelled.status_code, 200, cancelled.data)
+
+        preview = client.get(
+            f'{url}/preview',
+            {'date': self.day.isoformat()},
+        )
+
+        self.assertEqual(preview.status_code, 200)
+        self.assertFalse(preview.data['is_holiday'])
+
+        payload['description'] = 'تعطیلی دوم'
+
+        second = client.post(url, payload, format='json')
+
+        self.assertEqual(second.status_code, 201, second.data)
+        second_id = second.data['id']
+
+        self.assertNotEqual(first_id, second_id)
+
+        duplicate = client.post(url, payload, format='json')
+        self.assertEqual(duplicate.status_code, 400, duplicate.data)
+
+        first_holiday = Holiday.objects.get(pk=first_id)
+        second_holiday = Holiday.objects.get(pk=second_id)
+
+        self.assertFalse(first_holiday.is_active)
+        self.assertTrue(second_holiday.is_active)
+        self.assertEqual(first_holiday.cancelled_by_id, self.hr.pk)
+
+        self.assertEqual(
+            Holiday.objects.filter(date=self.day).count(),
+            2,
+        )
+
+        self.assertEqual(
+            Holiday.objects.filter(
+                date=self.day,
+                is_active=True,
+            ).count(),
+            1,
+        )
+
+        history = client.get(url)
+        self.assertEqual(history.status_code, 200)
+
+        rows = {row['id']: row for row in history.data}
+
+        self.assertFalse(rows[first_id]['is_active'])
+        self.assertTrue(rows[second_id]['is_active'])
 
     def test_duplicate_holiday_is_rejected(self):
         client = APIClient()

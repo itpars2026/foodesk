@@ -77,23 +77,34 @@ class HolidayInputSerializer(serializers.Serializer):
     date = serializers.DateField()
     description = serializers.CharField(max_length=255, allow_blank=False)
 
+    def validate_date(self, value):
+        from django.utils import timezone
+
+        if value > timezone.localdate():
+            raise serializers.ValidationError('ثبت تعطیلی برای تاریخ آینده مجاز نیست.')
+
+        return value
+
 
 def serialize_holiday(holiday):
-    creator = holiday.created_by
+    def serialize_user(user):
+        if user is None:
+            return None
+
+        return {
+            'id': user.pk,
+            'username': user.username,
+            'full_name': user.get_full_name() or user.username,
+        }
 
     return {
         'id': holiday.pk,
         'date': holiday.date.isoformat(),
         'description': holiday.description,
-        'created_by': (
-            {
-                'id': creator.pk,
-                'username': creator.username,
-                'full_name': creator.get_full_name() or creator.username,
-            }
-            if creator is not None
-            else None
-        ),
+        'is_active': holiday.is_active,
+        'created_by': serialize_user(holiday.created_by),
+        'cancelled_by': serialize_user(holiday.cancelled_by),
+        'cancelled_at': holiday.cancelled_at.isoformat() if holiday.cancelled_at is not None else None,
     }
 
 
@@ -118,7 +129,7 @@ class MenuViewSet(CatalogViewSet):
             return Response(
                 [
                     serialize_holiday(holiday)
-                    for holiday in Holiday.objects.select_related('created_by').order_by('date')
+                    for holiday in Holiday.objects.select_related('created_by', 'cancelled_by').order_by('date', 'pk')
                 ]
             )
 
@@ -126,7 +137,7 @@ class MenuViewSet(CatalogViewSet):
         serializer.is_valid(raise_exception=True)
         day = serializer.validated_data['date']
 
-        if Holiday.objects.filter(date=day).exists():
+        if Holiday.objects.filter(date=day, is_active=True).exists():
             raise ValidationError({'date': 'برای این تاریخ قبلاً تعطیلی ثبت شده است.'})
 
         try:
@@ -143,7 +154,7 @@ class MenuViewSet(CatalogViewSet):
                     'constraint_name',
                     None,
                 )
-                == 'food_holiday_date_key'
+                == 'unique_active_holiday_date'
             ):
                 raise ValidationError({'date': 'برای این تاریخ قبلاً تعطیلی ثبت شده است.'}) from exc
             raise
@@ -178,10 +189,90 @@ class MenuViewSet(CatalogViewSet):
         return Response(
             {
                 'date': day.isoformat(),
-                'is_holiday': Holiday.objects.filter(date=day).exists(),
+                'is_holiday': Holiday.objects.filter(date=day, is_active=True).exists(),
                 'reservation_count': reservations.count(),
                 'affected_users': reservations.values('user_id').distinct().count(),
                 'total_toman': sum(reservation.total_price for reservation in reservations),
+            }
+        )
+
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path=r'holidays/(?P<holiday_id>[0-9]+)/cancel-preview',
+        permission_classes=holiday_permissions,
+    )
+    def cancel_holiday_preview(self, request, holiday_id=None):
+        from django.shortcuts import get_object_or_404
+        from django.utils import timezone
+
+        from food.models import ReservationItem
+
+        holiday = get_object_or_404(Holiday, pk=holiday_id)
+
+        if not holiday.is_active:
+            raise ValidationError('این تعطیلی قبلاً لغو شده است.')
+
+        if holiday.date >= timezone.localdate():
+            raise ValidationError('لغو تعطیلی فقط برای تاریخ‌های گذشته مجاز است.')
+
+        items = (
+            ReservationItem.objects.filter(
+                reservation__menu__date=holiday.date,
+                reservation__status=Reservation.Status.CANCELLED,
+                is_current=True,
+                is_cancelled=True,
+                cancelled_by_holiday_id=holiday.pk,
+            )
+            .select_related('reservation')
+            .prefetch_related('side_items', 'drink_items')
+        )
+
+        reservation_count = 0
+        user_ids = set()
+        total_toman = 0
+
+        for item in items:
+            reservation_count += 1
+            user_ids.add(item.reservation.user_id)
+
+            total_toman += item.food_price * item.food_quantity
+            total_toman += sum(row.quantity * row.unit_price for row in item.side_items.all())
+            total_toman += sum(row.quantity * row.unit_price for row in item.drink_items.all())
+
+        return Response(
+            {
+                'id': holiday.pk,
+                'date': holiday.date.isoformat(),
+                'reservation_count': reservation_count,
+                'affected_users': len(user_ids),
+                'total_toman': total_toman,
+            }
+        )
+
+    @action(
+        detail=False,
+        methods=['post'],
+        url_path=r'holidays/(?P<holiday_id>[0-9]+)/cancel',
+        permission_classes=holiday_permissions,
+    )
+    def cancel_holiday(self, request, holiday_id=None):
+        from django.shortcuts import get_object_or_404
+
+        from food.services import restore_reservations_for_cancelled_holiday
+
+        holiday = get_object_or_404(Holiday, pk=holiday_id)
+
+        restored_count = restore_reservations_for_cancelled_holiday(
+            holiday.pk,
+            cancelled_by=request.user,
+        )
+
+        return Response(
+            {
+                'id': holiday.pk,
+                'is_active': False,
+                'restored_count': restored_count,
             }
         )
 
@@ -296,7 +387,9 @@ class ReservationViewSet(viewsets.ModelViewSet):
         end_date = start_date + timedelta(days=5)
 
         holidays = (
-            Holiday.objects.filter(date__range=(start_date, end_date)).order_by('date').values('date', 'description')
+            Holiday.objects.filter(date__range=(start_date, end_date), is_active=True)
+            .order_by('date')
+            .values('date', 'description')
         )
 
         return Response(

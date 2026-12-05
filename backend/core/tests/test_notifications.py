@@ -4,12 +4,13 @@ from django.db import transaction
 from django.test import TestCase
 from django.utils import timezone
 
-from datetime import date
+from datetime import date, timedelta
 
 from core.models import Notification, NotificationRecipient
 from core.notifications import publish_manual_notification
 from core.roles import HR_FOOD_ROLE
 from food.models import Holiday
+from food.services import restore_reservations_for_cancelled_holiday
 
 User = get_user_model()
 
@@ -113,7 +114,7 @@ class HolidayNotificationTests(TestCase):
     def create_holiday(self):
         with self.captureOnCommitCallbacks(execute=True):
             holiday = Holiday.objects.create(
-                date=date(2026, 12, 15),
+                date=timezone.localdate() - timedelta(days=1),
                 description='تعطیلی آزمایشی',
             )
         return holiday  # noqa: RET504
@@ -187,21 +188,162 @@ class HolidayNotificationTests(TestCase):
         recipient.refresh_from_db()
         self.assertEqual(recipient.read_at, read_at)
 
-    def test_delete_holiday_deactivates_notification(self):
+    def test_cancel_holiday_deactivates_notification(self):
         holiday = self.create_holiday()
         notification = self.get_notification(holiday)
 
         with self.captureOnCommitCallbacks(execute=True):
-            holiday.delete()
+            restore_reservations_for_cancelled_holiday(
+                holiday.pk,
+                cancelled_by=self.user,
+            )
 
+        holiday.refresh_from_db()
         notification.refresh_from_db()
 
+        self.assertFalse(holiday.is_active)
+        self.assertEqual(holiday.cancelled_by_id, self.user.pk)
+        self.assertIsNotNone(holiday.cancelled_at)
         self.assertFalse(notification.is_active)
+
         self.assertTrue(
             NotificationRecipient.objects.filter(
                 notification=notification,
                 user=self.user,
             ).exists()
+        )
+
+        cancellation = Notification.objects.get(
+            event_key=f'holiday-cancelled:{holiday.pk}',
+        )
+
+        self.assertTrue(cancellation.is_active)
+        self.assertTrue(cancellation.send_to_all)
+
+    def test_inactive_holiday_save_does_not_republish_notification(self):
+        holiday = self.create_holiday()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            restore_reservations_for_cancelled_holiday(
+                holiday.pk,
+                cancelled_by=self.user,
+            )
+
+        holiday.refresh_from_db()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            holiday.description = 'ویرایش سابقه تعطیلی'
+            holiday.save(update_fields=['description'])
+
+        notification = self.get_notification(holiday)
+        self.assertFalse(notification.is_active)
+
+    def test_recreated_holiday_deactivates_previous_cancellation(self):
+        first = self.create_holiday()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            restore_reservations_for_cancelled_holiday(
+                first.pk,
+                cancelled_by=self.user,
+            )
+
+        with self.captureOnCommitCallbacks(execute=True):
+            second = Holiday.objects.create(
+                date=first.date,
+                description='ثبت مجدد تعطیلی',
+                created_by=self.user,
+            )
+
+        first.refresh_from_db()
+
+        self.assertNotEqual(first.pk, second.pk)
+        self.assertFalse(first.is_active)
+        self.assertTrue(second.is_active)
+
+        self.assertEqual(
+            Holiday.objects.filter(date=first.date).count(),
+            2,
+        )
+
+        self.assertEqual(
+            Holiday.objects.filter(
+                date=first.date,
+                is_active=True,
+            ).count(),
+            1,
+        )
+
+        self.assertFalse(self.get_notification(first).is_active)
+
+        self.assertFalse(
+            Notification.objects.get(
+                event_key=f'holiday-cancelled:{first.pk}',
+            ).is_active
+        )
+
+        self.assertTrue(self.get_notification(second).is_active)
+
+    def test_delayed_cancellation_callback_does_not_override_recreation(self):
+        first = self.create_holiday()
+
+        with self.captureOnCommitCallbacks(execute=False) as delayed:
+            restore_reservations_for_cancelled_holiday(
+                first.pk,
+                cancelled_by=self.user,
+            )
+
+        self.assertEqual(len(delayed), 1)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            second = Holiday.objects.create(
+                date=first.date,
+                description='Latest active holiday',
+                created_by=self.user,
+            )
+
+        for callback in delayed:
+            callback()
+
+        self.assertFalse(self.get_notification(first).is_active)
+        self.assertTrue(self.get_notification(second).is_active)
+
+        self.assertFalse(
+            Notification.objects.filter(
+                event_key=f'holiday-cancelled:{first.pk}',
+                is_active=True,
+            ).exists()
+        )
+
+    def test_delayed_creation_callback_does_not_override_cancellation(self):
+        with self.captureOnCommitCallbacks(execute=False) as delayed:
+            holiday = Holiday.objects.create(
+                date=timezone.localdate() - timedelta(days=1),
+                description='Delayed creation notification',
+                created_by=self.user,
+            )
+
+        self.assertEqual(len(delayed), 1)
+
+        with self.captureOnCommitCallbacks(execute=True):
+            restore_reservations_for_cancelled_holiday(
+                holiday.pk,
+                cancelled_by=self.user,
+            )
+
+        for callback in delayed:
+            callback()
+
+        self.assertFalse(
+            Notification.objects.filter(
+                event_key=f'holiday:{holiday.pk}',
+                is_active=True,
+            ).exists()
+        )
+
+        self.assertTrue(
+            Notification.objects.get(
+                event_key=f'holiday-cancelled:{holiday.pk}',
+            ).is_active
         )
 
     def test_rollback_does_not_publish_notification(self):

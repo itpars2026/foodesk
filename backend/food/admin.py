@@ -91,6 +91,11 @@ class ReservationAdmin(ModelAdmin):
 class HolidayAdmin(ModelAdmin):
     form = HolidayAdminForm
 
+    def has_delete_permission(self, request, obj=None):
+        # Holiday records are audit history.
+        # Revocation must use the dedicated restoration service.
+        return False
+
     list_display = (
         'jalali_date',
         'description',
@@ -110,6 +115,9 @@ class HolidayAdmin(ModelAdmin):
 
     readonly_fields = (
         'created_by',
+        'is_active',
+        'cancelled_by',
+        'cancelled_at',
         'datetime_created',
         'datetime_modified',
     )

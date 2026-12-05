@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Download } from 'lucide-react'
 
-import { api, apiClient } from '../api/client'
+import { api, apiClient, RESERVATIONS_CHANGED_EVENT } from '../api/client'
 import { useBranding } from '../app/branding'
 import type { Reservation, ReservationItem } from '../api/types'
 import EmptyState from '../components/ui/EmptyState'
@@ -321,20 +321,45 @@ export default function HistoryPage() {
 
   useEffect(() => {
     let active = true
+    let requestId = 0
 
-    api<Reservation[]>('/reservations')
-      .then((data) => {
-        if (active) setReservations(data)
-      })
-      .catch((loadError: unknown) => {
-        if (active) setError(getApiMessage(loadError))
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
+    const refreshReservations = () => {
+      const currentRequest = ++requestId
+      setLoading(true)
+      setError('')
+
+      api<Reservation[]>('/reservations')
+        .then((data) => {
+          if (active && currentRequest === requestId) {
+            setReservations(data)
+          }
+        })
+        .catch((loadError: unknown) => {
+          if (active && currentRequest === requestId) {
+            setError(getApiMessage(loadError))
+          }
+        })
+        .finally(() => {
+          if (active && currentRequest === requestId) {
+            setLoading(false)
+          }
+        })
+    }
+
+    refreshReservations()
+
+    window.addEventListener(
+      RESERVATIONS_CHANGED_EVENT,
+      refreshReservations,
+    )
 
     return () => {
       active = false
+      requestId += 1
+      window.removeEventListener(
+        RESERVATIONS_CHANGED_EVENT,
+        refreshReservations,
+      )
     }
   }, [])
 
