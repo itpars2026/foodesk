@@ -141,7 +141,7 @@ STAGING_RELEASE_SHA="$SHA" \
     --no-deps \
     --pull never \
     --entrypoint python \
-    backend manage.py migrate --plan
+    migrator manage.py migrate --plan
 
 echo "TARGET_MIGRATION_PLAN=VERIFIED"
 

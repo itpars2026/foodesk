@@ -117,6 +117,12 @@ elif args[0] == "compose":
                         + os.environ["TARGET_SHA"]
                     )
                 },
+                "migrator": {
+                    "image": (
+                        "ghcr.io/itpars2026/foodesk-backend:"
+                        + os.environ["TARGET_SHA"]
+                    )
+                },
                 "frontend": {
                     "image": (
                         "ghcr.io/itpars2026/foodesk-frontend:"
@@ -132,6 +138,9 @@ elif args[0] == "compose":
         }))
 
     elif "run" in args:
+        if "migrator" not in args or "backend" in args:
+            sys.exit("INVALID_MIGRATION_SERVICE")
+
         if "migrate" not in args:
             sys.exit("UNEXPECTED_MIGRATION")
 
@@ -303,10 +312,12 @@ else:
                 self.assertEqual(backup_files, [])
 
             calls = docker_log.read_text()
+            self.assertIn("migrator manage.py migrate --plan", calls)
+            self.assertNotIn("backend manage.py migrate", calls)
             self.assertNotIn(" up ", f" {calls} ")
             if migration_failure:
                 self.assertIn(" exec ", f" {calls} ")
-                self.assertIn("migrate --noinput", calls)
+                self.assertIn("migrator manage.py migrate --noinput", calls)
             elif approved:
                 self.assertIn(" exec ", f" {calls} ")
                 self.assertNotIn("migrate --noinput", calls)

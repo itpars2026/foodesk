@@ -82,6 +82,25 @@ class HolidayAdminForm(forms.ModelForm):
             self.fields['date'].disabled = True
             self.fields['date'].help_text = 'تاریخ تعطیلی پس از ثبت قابل تغییر نیست.'
 
+    def clean_date(self):
+        from django.utils import timezone
+
+        day = self.cleaned_data['date']
+
+        if self.instance.pk is None and day > timezone.localdate():
+            raise forms.ValidationError('ثبت تعطیلی برای تاریخ آینده مجاز نیست.')
+
+        if (
+            self.instance.pk is None
+            and Holiday.objects.filter(
+                date=day,
+                is_active=True,
+            ).exists()
+        ):
+            raise forms.ValidationError('برای این تاریخ تعطیلی فعال وجود دارد.')
+
+        return day
+
     class Meta:
         model = Holiday
         fields = ('date', 'description')

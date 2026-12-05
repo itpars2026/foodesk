@@ -167,6 +167,14 @@ class ReservationItem(TimeStampedModel):
     drink_quantity = models.PositiveSmallIntegerField(default=0)
     is_current = models.BooleanField(default=True)
     is_cancelled = models.BooleanField(default=False)
+    cancelled_by_holiday = models.ForeignKey(
+        'food.Holiday',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name='cancelled_reservation_items',
+    )
 
     class Meta:
         ordering = ('reservation_id', '-datetime_created', '-pk')
@@ -250,7 +258,7 @@ class ReservationDrinkItem(TimeStampedModel):
 
 
 class Holiday(TimeStampedModel):
-    date = models.DateField(unique=True)
+    date = models.DateField()
     description = models.CharField(max_length=255)
 
     created_by = models.ForeignKey(
@@ -263,6 +271,28 @@ class Holiday(TimeStampedModel):
         verbose_name='ثبت‌کننده تعطیلی',
     )
 
+    is_active = models.BooleanField(
+        default=True,
+        verbose_name='تعطیلی فعال است',
+    )
+
+    cancelled_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name='cancelled_holidays',
+        verbose_name='لغوکننده تعطیلی',
+    )
+
+    cancelled_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+        verbose_name='زمان لغو تعطیلی',
+    )
+
     def save(self, *args, **kwargs):
         from django.core.exceptions import ValidationError
         from django.db import transaction
@@ -270,9 +300,21 @@ class Holiday(TimeStampedModel):
         from food.services import cancel_reservations_for_holiday
 
         with transaction.atomic():
-            if self.pk is not None:
+            creating = self.pk is None
+
+            if not creating:
                 previous = (
-                    type(self).objects.select_for_update().filter(pk=self.pk).values('date', 'created_by_id').first()
+                    type(self)
+                    .objects.select_for_update()
+                    .filter(pk=self.pk)
+                    .values(
+                        'date',
+                        'created_by_id',
+                        'is_active',
+                        'cancelled_by_id',
+                        'cancelled_at',
+                    )
+                    .first()
                 )
 
                 if previous is not None:
@@ -282,11 +324,31 @@ class Holiday(TimeStampedModel):
                     if previous['created_by_id'] != self.created_by_id:
                         raise ValidationError({'created_by': 'ثبت‌کننده تعطیلی قابل تغییر نیست.'})
 
+                    if previous['is_active'] != self.is_active:
+                        raise ValidationError({'is_active': 'تغییر وضعیت تعطیلی فقط از طریق سرویس مدیریتی مجاز است.'})
+
+                    if (
+                        previous['cancelled_by_id'] != self.cancelled_by_id
+                        or previous['cancelled_at'] != self.cancelled_at
+                    ):
+                        raise ValidationError(
+                            {'cancelled_by': 'اطلاعات لغو تعطیلی از طریق ویرایش مستقیم قابل تغییر نیست.'}
+                        )
+
             super().save(*args, **kwargs)
-            cancel_reservations_for_holiday(self.date)
+
+            if creating and self.is_active:
+                cancel_reservations_for_holiday(self.date, holiday_id=self.pk)
 
     class Meta:
-        ordering = ('date',)
+        ordering = ('date', 'pk')
+        constraints: ClassVar[list] = [
+            models.UniqueConstraint(
+                fields=['date'],
+                condition=models.Q(is_active=True),
+                name='unique_active_holiday_date',
+            ),
+        ]
         verbose_name = 'Holiday'
         verbose_name_plural = 'Holidays'
 

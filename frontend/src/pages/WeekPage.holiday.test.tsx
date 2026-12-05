@@ -1,8 +1,9 @@
-import { render, screen } from '@testing-library/react'
+import { act, render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
 
+import { RESERVATIONS_CHANGED_EVENT } from '../api/client'
 import { server } from '../test/server'
 import { addDays, dateToIso, getWeekStart } from '../utils/date'
 import WeekPage from './WeekPage'
@@ -50,5 +51,50 @@ describe('WeekPage organizational holidays', () => {
     expect(
       screen.getByRole('button', { name: 'تعطیل سازمانی' })
     ).toBeDisabled()
+  })
+
+  it('refreshes weekly holidays after reservation changes', async () => {
+    const holidayDate = dateToIso(addDays(getWeekStart(new Date()), 3))
+    let holidayRequests = 0
+
+    server.use(
+      http.get('*/api/v1/menu-categories', () =>
+        HttpResponse.json([
+          { id: 1, name: 'ایرانی', slug: 'iranian', sort_order: 1, is_active: true },
+        ]),
+      ),
+      http.get('*/api/v1/reservations/weekly', () =>
+        HttpResponse.json([]),
+      ),
+      http.get('*/api/v1/reservations/weekly-holidays', () => {
+        holidayRequests += 1
+        return HttpResponse.json(
+          holidayRequests === 1
+            ? []
+            : [{ date: holidayDate, description: 'تعطیلی تازه' }],
+        )
+      }),
+      http.get('*/api/v1/sides', () => HttpResponse.json([])),
+      http.get('*/api/v1/drinks', () => HttpResponse.json([])),
+    )
+
+    render(<WeekPage />)
+
+    await waitFor(() => {
+      expect(holidayRequests).toBe(1)
+      expect(screen.queryByText(
+        'تعطیلی تازه — در این روز غذا توزیع نمی‌شود.',
+      )).not.toBeInTheDocument()
+    })
+
+    await act(async () => {
+      window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT))
+    })
+
+    expect(await screen.findByText(
+      'تعطیلی تازه — در این روز غذا توزیع نمی‌شود.',
+    )).toBeInTheDocument()
+
+    expect(holidayRequests).toBe(2)
   })
 })

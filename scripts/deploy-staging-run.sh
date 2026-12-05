@@ -98,7 +98,7 @@ bash scripts/release/load-release.sh "$SHA" load
 
 echo "=== VERIFY TARGET COMPOSE ==="
 
-STAGING_RELEASE_SHA="$SHA" compose config --format json |
+STAGING_RELEASE_SHA="$SHA" compose --profile migration config --format json |
 python3 -c '
 import json,sys
 c=json.load(sys.stdin)
@@ -108,6 +108,7 @@ for service in ("backend","frontend"):
     assert c["services"][service]["image"] == (
         f"ghcr.io/itpars2026/foodesk-{service}:{sha}"
     )
+assert c["services"]["migrator"]["image"] == c["services"]["backend"]["image"]
 assert c["volumes"]["postgres_data"]["name"] == (
     "foodesk-staging-v2_postgres_data"
 )
@@ -118,7 +119,7 @@ echo "=== TARGET MIGRATION PLAN ==="
 STAGING_RELEASE_SHA="$SHA" compose run \
   --rm --no-deps --pull never \
   --entrypoint python \
-  backend manage.py migrate --plan
+  migrator manage.py migrate --plan
 
 echo "=== VERIFY MIGRATION APPROVAL ==="
 
@@ -286,7 +287,7 @@ migration_started=1
 STAGING_RELEASE_SHA="$SHA" compose run \
   --rm --no-deps --pull never \
   --entrypoint python \
-  backend manage.py migrate --noinput
+  migrator manage.py migrate --noinput
 
 echo "=== UPDATE STAGING RELEASE ==="
 deploy_started=1

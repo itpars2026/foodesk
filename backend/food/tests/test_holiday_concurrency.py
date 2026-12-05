@@ -231,3 +231,73 @@ class HolidayConcurrencyTests(TransactionTestCase):
                 status=Reservation.Status.RESERVED,
             ).exists()
         )
+
+    def test_concurrent_holidays_allow_only_one_active_record(self):
+        from django.db import IntegrityError
+
+        started = Event()
+        finished = Event()
+        errors = []
+
+        def declare_second_holiday():
+            close_old_connections()
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("SET lock_timeout = '5000ms'")
+
+                started.set()
+
+                Holiday.objects.create(
+                    date=self.day,
+                    description='تعطیلی دوم هم‌زمان',
+                )
+            except Exception as exc:
+                errors.append(exc)
+            finally:
+                finished.set()
+                connection.close()
+
+        worker = Thread(
+            target=declare_second_holiday,
+            daemon=True,
+        )
+
+        with transaction.atomic():
+            first = Holiday.objects.create(
+                date=self.day,
+                description='تعطیلی اول هم‌زمان',
+            )
+
+            worker.start()
+            self.assertTrue(started.wait(timeout=5))
+            self.assertFalse(finished.wait(timeout=0.2))
+
+        worker.join(timeout=8)
+
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(len(errors), 1)
+        self.assertIsInstance(errors[0], IntegrityError)
+
+        cause = errors[0].__cause__
+
+        self.assertEqual(cause.sqlstate, '23505')
+        self.assertEqual(
+            cause.diag.constraint_name,
+            'unique_active_holiday_date',
+        )
+
+        self.assertEqual(
+            Holiday.objects.filter(
+                date=self.day,
+                is_active=True,
+            ).count(),
+            1,
+        )
+
+        self.assertEqual(
+            Holiday.objects.get(
+                date=self.day,
+                is_active=True,
+            ).pk,
+            first.pk,
+        )

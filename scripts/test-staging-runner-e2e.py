@@ -152,10 +152,10 @@ elif args[0] == "compose":
             "services": {
                 service: {
                     "image": (
-                        f"ghcr.io/itpars2026/foodesk-{service}:{new}"
+                        f"ghcr.io/itpars2026/foodesk-{service if service != 'migrator' else 'backend'}:{new}"
                     )
                 }
-                for service in ("backend", "frontend")
+                for service in ("backend", "frontend", "migrator")
             },
             "volumes": {
                 "postgres_data": {
@@ -165,6 +165,9 @@ elif args[0] == "compose":
         }))
 
     elif "run" in args:
+        if "migrator" not in args or "backend" in args:
+            sys.exit("INVALID_MIGRATION_SERVICE")
+
         if "migrate" not in args:
             sys.exit("UNEXPECTED_RUN")
 
@@ -271,7 +274,9 @@ else:
 
             self.assertIn("STAGING_BACKUP_VERIFIED=YES", output)
             self.assertIn("MOCK_MIGRATION_APPLIED", output)
-            self.assertIn("migrate --noinput", calls)
+            self.assertIn("migrator manage.py migrate --plan", calls)
+            self.assertIn("migrator manage.py migrate --noinput", calls)
+            self.assertNotIn("backend manage.py migrate", calls)
 
             backup_files = list((staging / "backups").iterdir())
             dumps = [p for p in backup_files if p.suffix == ".dump"]

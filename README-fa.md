@@ -14,12 +14,26 @@
 
 ## محیط‌های Docker
 
-Foodesk دو پیکربندی مجزا دارد. **هر دو را روی یک Docker Engine اجرا نکنید**؛ زیرا نام پروژه Compose (`food-reservation`) و نام کانتینرها یکسان است.
+مخزن Foodesk دو پیکربندی Compose برای توسعه و Production دارد. **هر دو را روی یک Docker Engine اجرا نکنید**؛ زیرا نام پروژه Compose (`food-reservation`) و نام کانتینرها یکسان است.
 
 | فایل Compose | محیط | Django | Frontend |
 |---|---|---|---|
 | `docker-compose.yml` | Production | Gunicorn و تنظیمات Production | Nginx و خروجی Buildشده Vite |
 | `docker-compose.dev.yml` | Development | `runserver` و تنظیمات Development | سرور توسعه Vite |
+
+### محیط Staging
+
+محیط Staging در مسیر `/opt/food-staging` با نام پروژه
+`food-staging`، شبکه‌ها، Volumeها و اطلاعات اتصال مستقل
+به PostgreSQL اجرا می‌شود.
+
+سرویس مستقل `migrator` مسئول اجرای Migration است.
+نقش Runtime مجوز تغییر ساختار دیتابیس را ندارد.
+
+برای اطلاعات بیشتر به
+[مستند استقرار Staging](docs/staging-deployment.md)
+و [امنیت پایگاه داده](docs/database-security.md)
+مراجعه کنید.
 
 ### راه‌اندازی Production
 
@@ -35,9 +49,16 @@ Foodesk دو پیکربندی مجزا دارد. **هر دو را روی یک Do
 docker network inspect shared_net >/dev/null 2>&1 || docker network create shared_net
 mkdir -p /opt/food/media
 docker compose up -d --build
-docker compose exec -T backend python manage.py migrate
+docker compose exec -T backend python manage.py migrate --check
 docker compose ps
 ```
+
+دستورات بالا فرایند کامل اجرای Migration نیستند.
+اگر Migration اعمال‌نشده وجود دارد، عملیات را متوقف کرده
+و مطابق برنامه استقرار تأییدشده و پس از تهیه Backup معتبر
+اقدام کنید. نصب اولیه نیازمند اجرای صریح Migration است.
+
+تفکیک نقش‌های PostgreSQL در Production هنوز انجام نشده است.
 
 Migration در هنگام Build ایمیج اجرا نمی‌شود. Backend هنگام راه‌اندازی `collectstatic` را اجرا می‌کند. کانتینر Production فرانت‌اند ابزارهای توسعه Node.js و pnpm را ندارد.
 
@@ -75,6 +96,20 @@ docker compose -f docker-compose.dev.yml exec -T backend python manage.py migrat
 | `GET /api/v1/reports/daily/export?from=YYYY-MM-DD&to=YYYY-MM-DD` | خروجی Excel گزارش روزانه با نمایش تاریخ شمسی، با رعایت مجوزها |
 
 OpenAPI Schema در مسیر `/api/v1/schema` و رابط Swagger در `/api/v1/docs` فقط برای **Super Admin فعال و احرازهویت‌شده** در دسترس‌اند. برای مشاهده قرارداد کامل API از حساب مجاز استفاده کنید.
+
+## مدیریت تعطیلی سازمانی
+
+مدیران مجاز غذا و Super Admin می‌توانند تعطیلی سازمانی را
+از رابط React ثبت یا لغو کنند.
+
+ثبت تعطیلی باعث لغو رزروهای مشمول و صفر شدن مبلغ قابل پرداخت
+می‌شود. لغو تعطیلی، رزروهای واجد شرایط را با قیمت‌های اولیه
+بازیابی می‌کند.
+
+سوابق تعطیلی و تاریخچه مالی رزروها حفظ می‌شوند.
+
+جزئیات در [مستند مدیریت تعطیلی](docs/holiday-management.md)
+توضیح داده شده است.
 
 ## واردکردن اطلاعات از Excel
 
@@ -154,6 +189,7 @@ python manage.py check
 python manage.py test
 ruff check .
 python manage.py makemigrations --check --dry-run
+python manage.py spectacular --file /tmp/foodesk-openapi.yaml --validate --fail-on-warn
 ```
 
 محیط توسعه یا CI فرانت‌اند (نیازمند Node.js و pnpm):
@@ -184,3 +220,24 @@ pnpm build
 HTML برنامه دارای `noindex, nofollow` است و `/robots.txt` باید به صورت **`text/plain`** ارائه شود، نه فایل HTML مربوط به SPA. کش CDN باید برای `/api/*`، `/admin/*` و مسیرهای HTML پویا غیرفعال شود. پس از اصلاح `robots.txt` ممکن است لازم باشد کش نسخه HTML قدیمی آن یک بار پاک شود. فایل‌های دارای Hash در `/static/app/assets/` می‌توانند کش طولانی‌مدت و Immutable داشته باشند.
 
 مقدار `<title>` در HTML اولیه در حال حاضر ثابت است؛ React پس از دریافت `/api/v1/config` عنوان تب مرورگر را تغییر می‌دهد. SSI متاتگ‌های اجتماعی را به‌روز می‌کند، نه `<title>` اولیه را. همچنین پیام‌رسان‌ها ممکن است پیش‌نمایش لینکی را که قبلاً ذخیره کرده‌اند بلافاصله نوسازی نکنند.
+
+
+## مستندات تخصصی
+
+- [امنیت پایگاه داده](docs/database-security.md)
+- [استقرار Staging](docs/staging-deployment.md)
+- [پشتیبان‌گیری و بازیابی](docs/backup-restore.md)
+- [مدیریت تعطیلی سازمانی](docs/holiday-management.md)
+
+## آخرین نتایج آزمون محلی
+
+تاریخ ثبت: ۱۴ آذر ۱۴۰۵
+
+- Backend: تعداد ۲۸۴ تست موفق.
+- Frontend: تعداد ۱۶۳ تست موفق.
+- CI/CD: تعداد ۸ تست یکپارچگی و E2E شبیه‌سازی‌شده موفق.
+- Build نسخه عملیاتی Frontend: موفق.
+- اعتبارسنجی سخت‌گیرانه OpenAPI: موفق.
+
+آزمایش بازیابی دیتابیس Staging و اجرای Migration با نقش محدود
+در محیط Recovery موفق بود. استقرار نسخه جدید در Staging باقی مانده است.

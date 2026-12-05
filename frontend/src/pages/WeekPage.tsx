@@ -6,7 +6,7 @@ import {
 } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 
-import { api } from '../api/client'
+import { api, RESERVATIONS_CHANGED_EVENT } from '../api/client'
 import type { CatalogItem, MenuCategory, WeeklyMenu } from '../api/types'
 import EmptyState from '../components/ui/EmptyState'
 import ErrorMessage from '../components/ui/ErrorMessage'
@@ -89,6 +89,24 @@ export default function WeekPage() {
       }
     }
   }, [fetchWeek, startIso])
+
+  useEffect(() => {
+    const refreshReservations = () => {
+      void load()
+    }
+
+    window.addEventListener(
+      RESERVATIONS_CHANGED_EVENT,
+      refreshReservations,
+    )
+
+    return () => {
+      window.removeEventListener(
+        RESERVATIONS_CHANGED_EVENT,
+        refreshReservations,
+      )
+    }
+  }, [load])
 
   const days = useMemo(() => Array.from({ length: 6 }, (_, index) => {
     const date = dateToIso(addDays(weekStart, index))

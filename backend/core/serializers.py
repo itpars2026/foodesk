@@ -202,7 +202,7 @@ class NotificationSerializer(serializers.ModelSerializer):
         )
         read_only_fields = fields
 
-    def get_is_read(self, obj):
+    def get_is_read(self, obj: NotificationRecipient) -> bool:
         return obj.read_at is not None
 
 

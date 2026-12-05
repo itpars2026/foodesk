@@ -4,7 +4,7 @@ from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.test import TestCase
 
-from datetime import date
+from datetime import UTC, date
 
 from core.models import Building
 from food.models import (
@@ -101,6 +101,364 @@ class HolidayAutoCancelTests(TestCase):
             self.assertEqual(current.side_items.count(), 1)
             self.assertEqual(current.drink_items.count(), 1)
             self.assertEqual(current.food_price, 110_000)
+
+    def test_auto_cancel_records_its_holiday(self):
+        reservations = self.create_reservations()
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Holiday attribution',
+        )
+
+        for reservation in reservations:
+            reservation.refresh_from_db()
+            self.assertEqual(reservation.status, Reservation.Status.CANCELLED)
+            self.assertEqual(reservation.items.count(), 2)
+
+            original = reservation.items.filter(is_current=False).get()
+            cancelled = reservation.items.get(is_current=True)
+
+            self.assertIsNone(original.cancelled_by_holiday_id)
+            self.assertTrue(cancelled.is_cancelled)
+            self.assertEqual(cancelled.cancelled_by_holiday_id, holiday.pk)
+
+    def restore_past_holiday(self, holiday):
+        from datetime import datetime
+        from unittest.mock import patch
+
+        from food.services import restore_reservations_for_cancelled_holiday
+
+        with patch(
+            'food.services._local_now',
+            return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
+        ):
+            return restore_reservations_for_cancelled_holiday(
+                holiday.pk,
+                cancelled_by=self.user,
+            )
+
+    def test_repeated_holiday_cycles_preserve_financial_history(self):
+        manual, automatic = self.create_reservations()
+
+        ReservationService.revise(
+            manual,
+            {},
+            cancelled=True,
+            cutoff_hour=10,
+        )
+
+        manual.refresh_from_db()
+        manual_item_id = manual.current_item.pk
+
+        self.assertEqual(manual.total_price, 0)
+        self.assertEqual(automatic.total_price, 145_000)
+
+        holiday_ids = []
+
+        for cycle in range(2):
+            holiday = Holiday.objects.create(
+                date=self.day,
+                description=f'Holiday cycle {cycle + 1}',
+                created_by=self.user,
+            )
+
+            holiday_ids.append(holiday.pk)
+
+            automatic.refresh_from_db()
+
+            self.assertEqual(
+                automatic.status,
+                Reservation.Status.CANCELLED,
+            )
+            self.assertEqual(automatic.total_price, 0)
+            self.assertEqual(
+                automatic.current_item.cancelled_by_holiday_id,
+                holiday.pk,
+            )
+            self.assertEqual(
+                automatic.items.count(),
+                2 + cycle * 2,
+            )
+
+            Food.objects.filter(pk=self.food.pk).update(price=900_000)
+            Side.objects.filter(pk=self.side.pk).update(price=90_000)
+            Drink.objects.filter(pk=self.drink.pk).update(price=80_000)
+
+            self.assertEqual(self.restore_past_holiday(holiday), 1)
+
+            holiday.refresh_from_db()
+            automatic.refresh_from_db()
+            manual.refresh_from_db()
+
+            self.assertFalse(holiday.is_active)
+            self.assertEqual(holiday.cancelled_by_id, self.user.pk)
+            self.assertIsNotNone(holiday.cancelled_at)
+
+            self.assertEqual(
+                automatic.status,
+                Reservation.Status.RESERVED,
+            )
+            self.assertEqual(automatic.total_price, 145_000)
+            self.assertEqual(
+                automatic.items.count(),
+                3 + cycle * 2,
+            )
+
+            current = automatic.current_item
+
+            self.assertFalse(current.is_cancelled)
+            self.assertIsNone(current.cancelled_by_holiday_id)
+            self.assertEqual(current.food_price, 110_000)
+            self.assertEqual(current.building_id, self.building.pk)
+            self.assertEqual(current.side_items.count(), 1)
+            self.assertEqual(current.drink_items.count(), 1)
+            self.assertEqual(current.side_items.get().unit_price, 20_000)
+            self.assertEqual(current.drink_items.get().unit_price, 15_000)
+
+            self.assertEqual(manual.total_price, 0)
+            self.assertEqual(manual.items.count(), 2)
+            self.assertEqual(manual.current_item.pk, manual_item_id)
+            self.assertEqual(
+                manual.status,
+                Reservation.Status.CANCELLED,
+            )
+
+        self.assertEqual(len(set(holiday_ids)), 2)
+
+        self.assertEqual(
+            Holiday.objects.filter(date=self.day).count(),
+            2,
+        )
+
+        self.assertFalse(
+            Holiday.objects.filter(
+                date=self.day,
+                is_active=True,
+            ).exists()
+        )
+
+        self.assertEqual(automatic.items.count(), 5)
+        self.assertEqual(
+            automatic.items.filter(is_current=True).count(),
+            1,
+        )
+
+        self.assertSetEqual(
+            set(
+                automatic.items.filter(
+                    is_cancelled=True,
+                ).values_list(
+                    'cancelled_by_holiday_id',
+                    flat=True,
+                )
+            ),
+            set(holiday_ids),
+        )
+
+    def test_restore_holiday_preserves_original_snapshot(self):
+        reservations = self.create_reservations()
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Holiday to restore',
+        )
+
+        Food.objects.filter(pk=self.food.pk).update(price=900_000)
+        Side.objects.filter(pk=self.side.pk).update(price=90_000)
+        Drink.objects.filter(pk=self.drink.pk).update(price=80_000)
+
+        restored_count = self.restore_past_holiday(holiday)
+        self.assertEqual(restored_count, 2)
+
+        holiday.refresh_from_db()
+        self.assertFalse(holiday.is_active)
+        self.assertEqual(holiday.cancelled_by_id, self.user.pk)
+        self.assertIsNotNone(holiday.cancelled_at)
+
+        for reservation in reservations:
+            reservation.refresh_from_db()
+            self.assertEqual(reservation.status, Reservation.Status.RESERVED)
+            self.assertEqual(reservation.items.count(), 3)
+            self.assertEqual(reservation.total_price, 145_000)
+
+            current = reservation.current_item
+            self.assertFalse(current.is_cancelled)
+            self.assertIsNone(current.cancelled_by_holiday_id)
+            self.assertEqual(current.food_price, 110_000)
+            self.assertEqual(current.building_id, self.building.pk)
+            self.assertEqual(current.side_items.count(), 1)
+            self.assertEqual(current.drink_items.count(), 1)
+            self.assertEqual(current.side_items.first().unit_price, 20_000)
+            self.assertEqual(current.drink_items.first().unit_price, 15_000)
+
+    def test_restore_holiday_does_not_restore_manual_cancellation(self):
+        reservations = self.create_reservations()
+
+        ReservationService.revise(
+            reservations[0],
+            {},
+            cancelled=True,
+            cutoff_hour=10,
+        )
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Mixed cancellations',
+        )
+
+        restored_count = self.restore_past_holiday(holiday)
+        self.assertEqual(restored_count, 1)
+
+        reservations[0].refresh_from_db()
+        reservations[1].refresh_from_db()
+
+        self.assertEqual(
+            reservations[0].status,
+            Reservation.Status.CANCELLED,
+        )
+        self.assertEqual(reservations[0].items.count(), 2)
+        self.assertEqual(reservations[0].total_price, 0)
+
+        self.assertEqual(
+            reservations[1].status,
+            Reservation.Status.RESERVED,
+        )
+        self.assertEqual(reservations[1].items.count(), 3)
+
+    def test_restore_holiday_rolls_back_on_partial_failure(self):
+        from unittest.mock import patch
+
+        from food.models import ReservationItem
+
+        reservations = self.create_reservations()
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Rollback verification',
+        )
+
+        original_create = ReservationItem.objects.create
+        create_count = 0
+
+        def fail_on_second_revision(*args, **kwargs):
+            nonlocal create_count
+            create_count += 1
+            if create_count == 2:
+                raise RuntimeError('Simulated restoration failure')
+            return original_create(*args, **kwargs)
+
+        with (
+            patch(
+                'food.services.ReservationItem.objects.create',
+                side_effect=fail_on_second_revision,
+            ),
+            self.assertRaises(RuntimeError),
+        ):
+            self.restore_past_holiday(holiday)
+
+        self.assertEqual(create_count, 2)
+
+        holiday.refresh_from_db()
+        self.assertTrue(holiday.is_active)
+        self.assertIsNone(holiday.cancelled_by_id)
+        self.assertIsNone(holiday.cancelled_at)
+
+        for reservation in reservations:
+            reservation.refresh_from_db()
+
+            self.assertEqual(
+                reservation.status,
+                Reservation.Status.CANCELLED,
+            )
+            self.assertEqual(reservation.total_price, 0)
+            self.assertEqual(reservation.items.count(), 2)
+
+            current = reservation.current_item
+            self.assertTrue(current.is_current)
+            self.assertTrue(current.is_cancelled)
+            self.assertEqual(
+                current.cancelled_by_holiday_id,
+                holiday.pk,
+            )
+
+    def test_failed_restore_does_not_publish_cancellation_notification(self):
+        from datetime import UTC, datetime
+        from unittest.mock import patch
+
+        from core.models import Notification
+        from core.notifications import publish_system_notification
+        from food.services import restore_reservations_for_cancelled_holiday
+
+        reservations = self.create_reservations()
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Failed restoration notification check',
+        )
+
+        original_notification = publish_system_notification(
+            event_key=f'holiday:{holiday.pk}',
+            title='اطلاعیه تعطیلی',
+            message='تعطیلی سازمانی',
+            send_to_all=True,
+        )
+
+        with (
+            patch(
+                'food.services._local_now',
+                return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
+            ),
+            patch(
+                'food.services.ReservationItem.objects.create',
+                side_effect=RuntimeError('Simulated database failure'),
+            ),
+            self.captureOnCommitCallbacks(execute=True) as callbacks,
+            self.assertRaises(RuntimeError),
+        ):
+            restore_reservations_for_cancelled_holiday(
+                holiday.pk,
+                cancelled_by=self.user,
+            )
+
+        self.assertEqual(callbacks, [])
+
+        original_notification.refresh_from_db()
+        self.assertTrue(original_notification.is_active)
+
+        self.assertFalse(
+            Notification.objects.filter(
+                event_key=f'holiday-cancelled:{holiday.pk}',
+            ).exists()
+        )
+
+        holiday.refresh_from_db()
+        self.assertTrue(holiday.is_active)
+        self.assertIsNone(holiday.cancelled_by_id)
+        self.assertIsNone(holiday.cancelled_at)
+
+        for reservation in reservations:
+            reservation.refresh_from_db()
+            self.assertEqual(
+                reservation.status,
+                Reservation.Status.CANCELLED,
+            )
+            self.assertEqual(reservation.items.count(), 2)
+
+    def test_restore_holiday_cannot_run_twice(self):
+        from rest_framework.exceptions import ValidationError
+
+        reservations = self.create_reservations()
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='Single restoration',
+        )
+
+        self.assertEqual(self.restore_past_holiday(holiday), 2)
+
+        with self.assertRaises(ValidationError):
+            self.restore_past_holiday(holiday)
+
+        for reservation in reservations:
+            self.assertEqual(reservation.items.count(), 3)
 
     def test_repeated_holiday_save_does_not_duplicate_revisions(self):
         reservations = self.create_reservations()

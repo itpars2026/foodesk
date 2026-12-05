@@ -1,15 +1,21 @@
 import { useEffect, useRef, useState } from 'react'
 import { AlertTriangle, CalendarOff, RefreshCw } from 'lucide-react'
 
-import { api } from '../../api/client'
+import { api, RESERVATIONS_CHANGED_EVENT } from '../../api/client'
 import JalaliDatePicker from '../../components/ui/JalaliDatePicker'
 import { getApiMessage } from '../../utils/errors'
-import { dateToIso, addDays } from '../../utils/date'
 
 type Holiday = {
   id: number
   date: string
   description: string
+  is_active: boolean
+  cancelled_by: {
+    id: number
+    username: string
+    full_name: string
+  } | null
+  cancelled_at: string | null
   created_by: {
     id: number
     username: string
@@ -25,6 +31,14 @@ type HolidayPreview = {
   total_toman: number
 }
 
+type HolidayCancelPreview = {
+  id: number
+  date: string
+  reservation_count: number
+  affected_users: number
+  total_toman: number
+}
+
 const formatNumber = (value: number) => value.toLocaleString('fa-IR')
 
 const formatHolidayDate = (value: string) =>
@@ -33,8 +47,16 @@ const formatHolidayDate = (value: string) =>
     timeZone: 'Asia/Tehran',
   }).format(new Date(`${value}T12:00:00Z`))
 
+const getTehranToday = () =>
+  new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Asia/Tehran',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).format(new Date())
+
 export default function HolidayManagement() {
-  const [date, setDate] = useState(dateToIso(addDays(new Date(), 1)))
+  const [date, setDate] = useState(getTehranToday)
   const [description, setDescription] = useState('')
   const [holidays, setHolidays] = useState<Holiday[]>([])
   const [preview, setPreview] = useState<HolidayPreview | null>(null)
@@ -44,34 +66,51 @@ export default function HolidayManagement() {
   const [notice, setNotice] = useState('')
   const requestId = useRef(0)
   const submittingRef = useRef(false)
+  const listRequestId = useRef(0)
+  const [cancelPreview, setCancelPreview] = useState<HolidayCancelPreview | null>(null)
 
-  async function loadHolidays() {
+  async function loadHolidays(afterMutation = false) {
+    const currentRequest = ++listRequestId.current
     try {
       const rows = await api<Holiday[]>('/menus/holidays')
+      if (currentRequest !== listRequestId.current) return false
       setHolidays(rows)
+      return true
     } catch (err) {
-      setError(getApiMessage(err))
+      if (currentRequest !== listRequestId.current) return false
+      if (afterMutation) {
+        setError(
+          'عملیات با موفقیت انجام شد، اما تازه‌سازی فهرست تعطیلی‌ها ناموفق بود. لطفاً فهرست را تازه‌سازی کنید.',
+        )
+      } else {
+        setError(getApiMessage(err))
+      }
+      return false
     } finally {
-      setLoading(false)
+      if (currentRequest === listRequestId.current) {
+        setLoading(false)
+      }
     }
   }
 
   useEffect(() => {
     let active = true
+    const currentRequest = ++listRequestId.current
 
     api<Holiday[]>('/menus/holidays')
       .then((rows) => {
-        if (active) setHolidays(rows)
+        if (active && currentRequest === listRequestId.current) setHolidays(rows)
       })
       .catch((err: unknown) => {
-        if (active) setError(getApiMessage(err))
+        if (active && currentRequest === listRequestId.current) setError(getApiMessage(err))
       })
       .finally(() => {
-        if (active) setLoading(false)
+        if (active && currentRequest === listRequestId.current) setLoading(false)
       })
 
     return () => {
       active = false
+      listRequestId.current += 1
     }
   }, [])
 
@@ -124,8 +163,9 @@ export default function HolidayManagement() {
 
       setPreview(null)
       setDescription('')
+      window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT))
       setNotice('تعطیلی ثبت شد. رزروهای فعال این تاریخ لغو شدند.')
-      await loadHolidays()
+      await loadHolidays(true)
     } catch (err) {
       setPreview(null)
       setError(getApiMessage(err))
@@ -145,7 +185,67 @@ export default function HolidayManagement() {
     setNotice('')
   }
 
-  const exists = holidays.some((holiday) => holiday.date === date)
+  const exists = holidays.some((holiday) => holiday.date === date && holiday.is_active)
+
+  async function handleCancelPreview(holiday: Holiday) {
+    if (busy || submittingRef.current || !holiday.is_active ||
+        holiday.date >= getTehranToday()) return
+
+    const currentRequest = ++requestId.current
+    setBusy(true)
+    setCancelPreview(null)
+    setPreview(null)
+    setError('')
+    setNotice('')
+
+    try {
+      const result = await api<HolidayCancelPreview>(
+        `/menus/holidays/${holiday.id}/cancel-preview`,
+      )
+      if (currentRequest === requestId.current) {
+        setCancelPreview(result)
+      }
+    } catch (err) {
+      if (currentRequest === requestId.current) setError(getApiMessage(err))
+    } finally {
+      if (currentRequest === requestId.current) setBusy(false)
+    }
+  }
+
+  async function handleConfirmCancellation() {
+    if (!cancelPreview || busy || submittingRef.current) return
+
+    const holiday = holidays.find((item) => item.id === cancelPreview.id)
+    if (!holiday?.is_active || holiday.date >= getTehranToday()) {
+      setCancelPreview(null)
+      return
+    }
+
+    submittingRef.current = true
+    ++requestId.current
+    setBusy(true)
+    setError('')
+    setNotice('')
+
+    try {
+      const result = await api<{ restored_count: number }>(
+        `/menus/holidays/${holiday.id}/cancel`,
+        { method: 'POST' },
+      )
+      setCancelPreview(null)
+      window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT))
+      setNotice(
+        `تعطیلی لغو شد و ${formatNumber(result.restored_count)} رزرو بازیابی شد.`,
+      )
+      await loadHolidays(true)
+    } catch (err) {
+      setCancelPreview(null)
+      setError(getApiMessage(err))
+    } finally {
+      submittingRef.current = false
+      setBusy(false)
+    }
+  }
 
   return (
     <details className="min-w-0 rounded-xl border border-line bg-surface">
@@ -235,7 +335,8 @@ export default function HolidayManagement() {
               <p className="m-0 text-sm leading-7 text-muted">
                 با تأیید، تمامی رزروهای فعال این تاریخ لغو خواهند شد.
                 تعداد و مبلغ نهایی ممکن است نسبت به پیش‌نمایش تغییر کند.
-                بازیابی خودکار پس از حذف تعطیلی هنوز فعال نیست.
+                اگر تعطیلی مربوط به تاریخ گذشته بعداً لغو شود،
+                رزروهای خودکار لغوشده با اطلاعات و قیمت‌های تاریخی بازیابی خواهند شد.
               </p>
 
               <div className="flex flex-wrap gap-2">
@@ -288,6 +389,9 @@ export default function HolidayManagement() {
                 {formatHolidayDate(holiday.date)}
               </div>
               <p className="mb-0 mt-1 text-sm text-muted">{holiday.description}</p>
+              <p className="mt-2 text-sm font-medium text-ink">
+                {holiday.is_active ? 'وضعیت: فعال' : 'وضعیت: لغوشده'}
+              </p>
 
               <div className="mt-3 border-t border-line pt-3 text-sm text-muted">
                 {holiday.created_by ? (
@@ -302,9 +406,77 @@ export default function HolidayManagement() {
                 ) : (
                   <p className="m-0">ثبت‌کننده نامشخص</p>
                 )}
+                {!holiday.is_active && (
+                  <div className="mt-2">
+                    <p className="m-0">
+                      لغوکننده: {holiday.cancelled_by?.full_name ?? 'نامشخص'}
+                    </p>
+                    {holiday.cancelled_at && (
+                      <p className="mb-0 mt-1">
+                        زمان لغو: {new Intl.DateTimeFormat('fa-IR-u-ca-persian', {
+                          dateStyle: 'medium',
+                          timeStyle: 'short',
+                          timeZone: 'Asia/Tehran',
+                        }).format(new Date(holiday.cancelled_at))}
+                      </p>
+                    )}
+                  </div>
+                )}
               </div>
+              {holiday.is_active && holiday.date < getTehranToday() && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleCancelPreview(holiday)}
+                  className="mt-3 min-h-11 rounded-lg border border-red-600 px-4 font-medium text-red-700 disabled:opacity-50 dark:text-red-300"
+                >
+                  لغو تعطیلی
+                </button>
+              )}
             </div>
           ))}
+
+          {cancelPreview && (
+            <section className="grid gap-3 rounded-xl border border-red-600 p-4">
+              <h3 className="m-0 text-base font-semibold text-ink">
+                تأیید لغو تعطیلی
+              </h3>
+              <p className="m-0 text-sm text-ink">
+                {formatHolidayDate(cancelPreview.date)}
+              </p>
+              <p className="m-0 text-sm text-muted">
+                رزروهای قابل‌بازیابی: {formatNumber(cancelPreview.reservation_count)}
+              </p>
+              <p className="m-0 text-sm text-muted">
+                کارکنان متأثر: {formatNumber(cancelPreview.affected_users)}
+              </p>
+              <p className="m-0 text-sm text-muted">
+                مبلغ بازگشتی به گزارش مالی: {formatNumber(cancelPreview.total_toman)} تومان
+              </p>
+              <p className="m-0 text-sm text-ink">
+                با تأیید، رزروهای لغوشده به علت همین تعطیلی با اطلاعات قبلی
+                بازیابی می‌شوند. مقادیر نهایی ممکن است نسبت به پیش‌نمایش تغییر کنند.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleConfirmCancellation()}
+                  className="min-h-11 rounded-lg bg-red-700 px-4 font-semibold text-white disabled:opacity-50"
+                >
+                  تأیید لغو تعطیلی
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setCancelPreview(null)}
+                  className="min-h-11 rounded-lg border border-line px-4 text-ink"
+                >
+                  انصراف از لغو
+                </button>
+              </div>
+            </section>
+          )}
         </section>
       </div>
     </details>

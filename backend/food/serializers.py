@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from django.conf import settings
@@ -8,7 +9,13 @@ from food.models import Drink, Food, Menu, MenuCategory, MenuStatus, Reservation
 from food.services import prepare_catalog_image
 
 
+class CatalogImageDataSerializer(serializers.Serializer):
+    url = serializers.CharField()
+    alt = serializers.CharField()
+
+
 class CatalogImageSerializerMixin:
+    @extend_schema_field(CatalogImageDataSerializer)
     def get_image_data(self, obj):
         data = obj.image_data
         return {
@@ -307,12 +314,12 @@ class WeeklyMenuSerializer(serializers.ModelSerializer):
     def get_is_holiday(self, menu):
         from food.models import Holiday
 
-        return Holiday.objects.filter(date=menu.date).exists()
+        return Holiday.objects.filter(date=menu.date, is_active=True).exists()
 
     def get_holiday_description(self, menu):
         from food.models import Holiday
 
-        return Holiday.objects.filter(date=menu.date).values_list('description', flat=True).first()
+        return Holiday.objects.filter(date=menu.date, is_active=True).values_list('description', flat=True).first()
 
     def get_can_reserve(self, menu):
         from food.services import is_reservation_window_open
