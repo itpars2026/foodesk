@@ -199,9 +199,7 @@ class MenuViewSet(CatalogViewSet):
             holiday_status = request.query_params.get('status', 'all')
 
             if holiday_status not in ('all', 'active', 'cancelled'):
-                raise ValidationError(
-                    {'status': 'وضعیت تعطیلی نامعتبر است.'}
-                )
+                raise ValidationError({'status': 'وضعیت تعطیلی نامعتبر است.'})
 
             queryset = Holiday.objects.select_related(
                 'created_by',
@@ -216,9 +214,7 @@ class MenuViewSet(CatalogViewSet):
             paginator = HolidayPagination()
             page = paginator.paginate_queryset(queryset, request)
 
-            return paginator.get_paginated_response(
-                [serialize_holiday(holiday) for holiday in page]
-            )
+            return paginator.get_paginated_response([serialize_holiday(holiday) for holiday in page])
 
         serializer = HolidayInputSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

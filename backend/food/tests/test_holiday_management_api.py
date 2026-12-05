@@ -140,9 +140,7 @@ class HolidayManagementAPITests(TestCase):
                 format='json',
             )
 
-        self.assertEqual(
-            cancellation.status_code, 200, cancellation.data
-        )
+        self.assertEqual(cancellation.status_code, 200, cancellation.data)
 
         new = Holiday.objects.create(
             date=day,
@@ -158,13 +156,9 @@ class HolidayManagementAPITests(TestCase):
             with self.subTest(status=value):
                 response = client.get(url, {'status': value})
 
-                self.assertEqual(
-                    response.status_code, 200, response.data
-                )
+                self.assertEqual(response.status_code, 200, response.data)
 
-                self.assertEqual(
-                    response.data['count'], len(expected_ids)
-                )
+                self.assertEqual(response.data['count'], len(expected_ids))
 
                 self.assertEqual(
                     [row['id'] for row in response.data['results']],
