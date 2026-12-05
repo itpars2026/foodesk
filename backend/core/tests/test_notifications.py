@@ -135,6 +135,8 @@ class HolidayNotificationTests(TestCase):
             Notification.NotificationSource.SYSTEM,
         )
         self.assertIn('تعطیلی آزمایشی', notification.message)
+        self.assertNotIn(r'\n', notification.message)
+        self.assertIn('اعلام شده است. تعطیلی آزمایشی', notification.message)
 
         self.assertTrue(
             NotificationRecipient.objects.filter(
@@ -219,6 +221,8 @@ class HolidayNotificationTests(TestCase):
 
         self.assertTrue(cancellation.is_active)
         self.assertTrue(cancellation.send_to_all)
+        self.assertNotIn(r'\n', cancellation.message)
+        self.assertIn('لغو شد. رزروهایی', cancellation.message)
 
     def test_inactive_holiday_save_does_not_republish_notification(self):
         holiday = self.create_holiday()

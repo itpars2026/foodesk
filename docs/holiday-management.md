@@ -181,3 +181,24 @@ remain unchanged.
 - Migration check: no changes detected.
 
 Browser-based Staging acceptance and Excel verification are pending.
+
+### Reservation reporting and notification corrections
+
+- Daily Excel reports use reservation status instead of menu status.
+- All three daily report sheets use the reservation status column.
+- Active and restored reservations are displayed as reserved.
+- Organizational holidays are displayed with zero quantities.
+- Manually cancelled reservations remain excluded from daily exports.
+- Weekly menu API status remains unchanged.
+- Holiday notifications no longer contain literal escaped newline markers.
+- Core migration 0015 normalizes existing system holiday notifications.
+- Notification recipients, read states, timestamps and activation states
+  remain unchanged.
+- The data correction is idempotent and is not reverted on rollback.
+
+Regression coverage includes:
+
+- Daily Excel before, during and after organizational holidays.
+- Holiday creation and cancellation notification formatting.
+- Existing notification data normalization and scope isolation.
+- Preservation of notification metadata and recipient read states.

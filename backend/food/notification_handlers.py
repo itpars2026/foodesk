@@ -51,7 +51,7 @@ def sync_holiday_notifications(holiday_id: int) -> None:
         publish_system_notification(
             event_key=f'holiday:{active.pk}',
             title='اطلاعیه تعطیلی',
-            message=(f'روز {date_label} تعطیل اعلام شده است.\\n{active.description}').strip(),
+            message=(f'روز {date_label} تعطیل اعلام شده است. {active.description}').strip(),
             send_to_all=True,
         )
         return
@@ -60,7 +60,7 @@ def sync_holiday_notifications(holiday_id: int) -> None:
         event_key=f'holiday-cancelled:{latest.pk}',
         title='اطلاعیه لغو تعطیلی سازمانی',
         message=(
-            f'تعطیلی سازمانی روز {date_label} لغو شد.\\n'
+            f'تعطیلی سازمانی روز {date_label} لغو شد. '
             'رزروهایی که به دلیل این تعطیلی به‌صورت خودکار لغو شده بودند، '
             'به وضعیت رزرو شده بازگردانده شدند.'
         ),
