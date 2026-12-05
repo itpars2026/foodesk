@@ -141,6 +141,12 @@ elif args[0] == "compose":
         if "migrator" not in args or "backend" in args:
             sys.exit("INVALID_MIGRATION_SERVICE")
 
+        if "shell" in args and "-c" in args:
+            print("PENDING_MIGRATIONS=" + os.environ.get(
+                "MOCK_PENDING_COUNT", "1"
+            ))
+            sys.exit(0)
+
         if "migrate" not in args:
             sys.exit("UNEXPECTED_MIGRATION")
 

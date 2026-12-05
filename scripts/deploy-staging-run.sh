@@ -121,15 +121,75 @@ STAGING_RELEASE_SHA="$SHA" compose run \
   --entrypoint python \
   migrator manage.py migrate --plan
 
+echo "=== DETECT PENDING MIGRATIONS ==="
+
+PENDING_MIGRATIONS="$(STAGING_RELEASE_SHA="$SHA" compose run \
+  --rm --no-deps --pull never \
+  --entrypoint python \
+  migrator manage.py shell -c '
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+
+executor = MigrationExecutor(connection)
+executor.loader.check_consistent_history(connection)
+
+unknown = (
+    set(executor.loader.applied_migrations)
+    - set(executor.loader.disk_migrations)
+)
+
+if unknown:
+    raise RuntimeError(
+        f"Unknown applied migrations: {sorted(unknown)}"
+    )
+
+plan = executor.migration_plan(
+    executor.loader.graph.leaf_nodes()
+)
+
+if any(backwards for _, backwards in plan):
+    raise RuntimeError("Reverse migrations are forbidden")
+
+print("PENDING_MIGRATIONS=" + str(len(plan)))
+')"
+
+echo "$PENDING_MIGRATIONS"
+
+PENDING_COUNT="$(printf '%s\n' "$PENDING_MIGRATIONS" |
+  awk '
+    /^PENDING_MIGRATIONS=/ {
+      count++
+      if ($0 !~ /^PENDING_MIGRATIONS=(0|[1-9][0-9]*)$/) {
+        invalid=1
+      }
+      sub(/^PENDING_MIGRATIONS=/, "")
+      value=$0
+    }
+    END {
+      if (count != 1 || invalid) {
+        exit 1
+      }
+      print value
+    }
+  ')"
+
+echo "STAGING_PENDING_COUNT=$PENDING_COUNT"
+
 echo "=== VERIFY MIGRATION APPROVAL ==="
 
-if [[ "${STAGING_MIGRATIONS_APPROVED_SHA:-}" != "$SHA" ]]; then
-  echo "ERROR: Migration approval required for target SHA"
-  echo "STAGING_MIGRATION_APPROVAL=DENIED"
-  exit 1
-fi
+[[ "$PENDING_COUNT" =~ ^[0-9]+$ ]]
 
-echo "STAGING_MIGRATION_APPROVAL=GRANTED"
+if (( PENDING_COUNT > 0 )); then
+  if [[ "${STAGING_MIGRATIONS_APPROVED_SHA:-}" != "$SHA" ]]; then
+    echo "ERROR: Migration approval required for target SHA"
+    echo "STAGING_MIGRATION_APPROVAL=DENIED"
+    exit 1
+  fi
+
+  echo "STAGING_MIGRATION_APPROVAL=GRANTED"
+else
+  echo "STAGING_MIGRATION_APPROVAL=NOT_REQUIRED"
+fi
 
 echo "=== BACKUP STAGING DATABASE ==="
 
@@ -281,13 +341,17 @@ on_exit() {
 
 trap on_exit EXIT
 
-echo "=== APPLY STAGING MIGRATIONS ==="
-migration_started=1
+if (( PENDING_COUNT > 0 )); then
+  echo "=== APPLY STAGING MIGRATIONS ==="
+  migration_started=1
 
-STAGING_RELEASE_SHA="$SHA" compose run \
-  --rm --no-deps --pull never \
-  --entrypoint python \
-  migrator manage.py migrate --noinput
+  STAGING_RELEASE_SHA="$SHA" compose run \
+    --rm --no-deps --pull never \
+    --entrypoint python \
+    migrator manage.py migrate --noinput
+else
+  echo "STAGING_MIGRATIONS=SKIPPED_NO_PENDING"
+fi
 
 echo "=== UPDATE STAGING RELEASE ==="
 deploy_started=1
