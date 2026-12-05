@@ -103,5 +103,12 @@ jobs:
       - name: Check migrations
         run: uv run --no-sync python manage.py makemigrations --check --dry-run
 
+      - name: Validate OpenAPI schema
+        run: |
+          uv run --no-sync python manage.py spectacular \
+            --file "$RUNNER_TEMP/foodesk-openapi.yaml" \
+            --validate \
+            --fail-on-warn
+
       - name: Run Django tests
         run: uv run --no-sync python manage.py test --verbosity 2

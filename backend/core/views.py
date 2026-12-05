@@ -296,6 +296,7 @@ class EmployeeViewSet(
 
 
 class NotificationViewSet(mixins.ListModelMixin, viewsets.GenericViewSet):
+    queryset = NotificationRecipient.objects.none()
     serializer_class = NotificationSerializer
     pagination_class = NotificationPagination
 
