@@ -241,8 +241,31 @@ describe('HolidayManagement', () => {
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
 
     expect(await screen.findByText('تعطیلی با ثبت‌کننده')).toBeInTheDocument()
-    expect(screen.getByText('ثبت‌کننده: علی رضایی')).toBeInTheDocument()
+    const header = screen.getByText('تعطیلی با ثبت‌کننده')
+    const card = header.closest('details')
+
+    expect(card).not.toBeNull()
+    expect(card).not.toHaveAttribute('open')
+
+    await user.click(header)
+
+    expect(card).toHaveAttribute('open')
+    expect(screen.getByText('علی رضایی')).toBeInTheDocument()
     expect(screen.getByText('کد پرسنلی: 12345')).toBeInTheDocument()
+
+    await user.click(header)
+
+    expect(card).not.toHaveAttribute('open')
+
+    const legacyHeader = screen.getByText('تعطیلی قدیمی')
+    const legacyCard = legacyHeader.closest('details')
+
+    expect(legacyCard).not.toBeNull()
+    expect(legacyCard).not.toHaveAttribute('open')
+
+    await user.click(legacyHeader)
+
+    expect(legacyCard).toHaveAttribute('open')
     expect(screen.getByText('ثبت‌کننده نامشخص')).toBeInTheDocument()
   })
 
@@ -443,7 +466,7 @@ describe('HolidayManagement', () => {
       expect(cancelCount).toBe(1)
     })
 
-    expect(await screen.findByText('وضعیت: لغوشده')).toBeInTheDocument()
+    expect(await screen.findByText('لغوشده', { selector: 'span.rounded-full' })).toBeInTheDocument()
   })
 
   it('does not offer cancellation for today or revoked holidays', async () => {
@@ -493,12 +516,16 @@ describe('HolidayManagement', () => {
 
     await screen.findByText('تعطیلی لغوشده قبلی')
 
+    await userEvent.setup().click(
+      screen.getByText('تعطیلی لغوشده قبلی'),
+    )
+
     expect(screen.queryByRole('button', {
       name: 'لغو تعطیلی',
     })).not.toBeInTheDocument()
 
     expect(screen.getByText('لغوکننده: مدیر تغذیه')).toBeInTheDocument()
-    expect(screen.getByText('وضعیت: لغوشده')).toBeInTheDocument()
+    expect(screen.getByText('لغوشده', { selector: 'span.rounded-full' })).toBeInTheDocument()
   })
 
 
@@ -591,10 +618,10 @@ describe('HolidayManagement', () => {
       name: 'تأیید و ثبت تعطیلی',
     }))
 
-    await screen.findByText('وضعیت: فعال')
+    await screen.findByText('فعال', { selector: 'span.rounded-full' })
 
     expect(postCount).toBe(1)
-    expect(screen.getByText('وضعیت: لغوشده')).toBeInTheDocument()
+    expect(screen.getByText('لغوشده', { selector: 'span.rounded-full' })).toBeInTheDocument()
 
     await user.type(
       screen.getByRole('textbox', { name: 'دلیل تعطیلی' }),
