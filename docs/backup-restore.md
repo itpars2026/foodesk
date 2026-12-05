@@ -146,3 +146,30 @@ Complete infrastructure recovery, off-site backup validation,
 media restoration and secret recovery remain separate tasks.
 
 See [Production Deployment](production-deployment.md).
+
+## Final Production deployment verification
+
+Date: 2026-12-05
+
+The final pre-deployment Production archive was restored
+successfully in an isolated PostgreSQL environment.
+
+Verified before and after deployment:
+
+| Metric | Before | After |
+|---|---:|---:|
+| Reservations | 1433 | 1433 |
+| Active reservations | 1213 | 1213 |
+| Cancelled reservations | 220 | 220 |
+| Reservation revisions | 1893 | 1893 |
+| Current revisions | 1433 | 1433 |
+| SQL financial audit total (Toman) | 440231000 | 440231000 |
+
+Reservation and reservation-history fingerprints matched.
+
+The new holiday attribution column was excluded from
+the history fingerprint to compare equivalent schemas.
+
+The SQL financial audit establishes equality before and
+after deployment. Its calculation is not an independent
+certification of payroll billing totals.
