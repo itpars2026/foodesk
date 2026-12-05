@@ -510,6 +510,28 @@ class HolidayAutoCancelTests(TestCase):
         self.assertTrue(all(row['is_holiday'] for row in rows))
         self.assertTrue(all(row['holiday_description'] == 'تعطیلی سازمان' for row in rows))
         self.assertTrue(all(not row['can_reserve'] for row in rows))
+        self.assertTrue(all(row['status'] == 'hol' for row in rows))
+
+        holiday = Holiday.objects.get(
+            date=self.day,
+            is_active=True,
+        )
+
+        self.restore_past_holiday(holiday)
+
+        response = self.client.get(
+            reverse('reservation-weekly'),
+            {'start': self.day.isoformat()},
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        rows = response.json()
+
+        self.assertEqual(len(rows), 2)
+        self.assertTrue(all(row['status'] == 'avl' for row in rows))
+        self.assertTrue(all(not row['is_holiday'] for row in rows))
+        self.assertTrue(all(row['holiday_description'] is None for row in rows))
 
     def test_existing_holiday_date_cannot_be_changed(self):
         holiday = Holiday.objects.create(
@@ -637,6 +659,193 @@ class HolidayAutoCancelTests(TestCase):
         for reservation in closed_reservations:
             reservation.refresh_from_db()
             self.assertEqual(reservation.total_price, 0)
+
+    def test_holiday_effective_menu_status_and_daily_excel(self):
+        from django.test import override_settings
+
+        from datetime import timedelta
+        from io import BytesIO
+
+        from openpyxl import load_workbook
+
+        from food.daily_excel import export_daily_excel
+        from food.menu_status import effective_menu_status
+        from food.models import MenuStatus
+
+        reservations = self.create_reservations()
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='تعطیلی سازمان',
+        )
+
+        empty_day = self.day + timedelta(days=1)
+
+        Holiday.objects.create(
+            date=empty_day,
+            description='تعطیلی بدون منو',
+        )
+
+        for menu in self.menus:
+            menu.refresh_from_db()
+
+            self.assertEqual(menu.status, MenuStatus.AVAILABLE)
+            self.assertEqual(
+                effective_menu_status(menu),
+                MenuStatus.HOLIDAY,
+            )
+
+        with override_settings(MONTHLY_SUBSIDY_ENABLED=False):
+            response = export_daily_excel(
+                self.day,
+                empty_day,
+            )
+
+        workbook = load_workbook(
+            BytesIO(response.content),
+            read_only=True,
+            data_only=True,
+        )
+
+        try:
+            sheets = (
+                ('جزئیات رزرو', 5),
+                ('سفارش', 3),
+                ('تحویل ساختمان‌ها', 4),  # noqa: RUF001
+            )
+
+            for sheet_name, quantity_index in sheets:
+                with self.subTest(sheet=sheet_name):
+                    rows = list(
+                        workbook[sheet_name].iter_rows(
+                            values_only=True,
+                        )
+                    )
+
+                    self.assertEqual(
+                        rows[0][-1],
+                        'وضعیت منو',
+                    )
+
+                    # Two menu categories and one day without menu.
+                    self.assertEqual(len(rows), 4)
+
+                    for row in rows[1:]:
+                        self.assertEqual(
+                            row[-1],
+                            'تعطیل سازمانی',
+                        )
+
+                        self.assertTrue(all(value == 0 for value in row[quantity_index:-1]))
+
+                    self.assertTrue(any('بدون منو' in row for row in rows[1:]))
+
+        finally:
+            workbook.close()
+
+        for reservation in reservations:
+            reservation.refresh_from_db()
+            self.assertEqual(reservation.total_price, 0)
+
+        self.restore_past_holiday(holiday)
+
+        for menu in self.menus:
+            menu.refresh_from_db()
+            self.assertEqual(
+                effective_menu_status(menu),
+                MenuStatus.AVAILABLE,
+            )
+
+        for reservation in reservations:
+            reservation.refresh_from_db()
+            self.assertEqual(reservation.total_price, 145_000)
+
+    def test_holiday_history_excel_preserves_cancellation_reason(self):
+        from django.test import override_settings
+
+        from io import BytesIO
+
+        from openpyxl import load_workbook
+
+        from food.history_excel import export_full_history
+
+        reservations = self.create_reservations()
+
+        manual = reservations[0]
+        automatic = reservations[1]
+
+        ReservationService.revise(
+            manual,
+            {},
+            cancelled=True,
+            cutoff_hour=10,
+        )
+
+        holiday = Holiday.objects.create(
+            date=self.day,
+            description='تعطیلی سازمان',
+        )
+
+        def export_workbook():
+            with override_settings(MONTHLY_SUBSIDY_ENABLED=False):
+                response = export_full_history(
+                    Reservation.objects.filter(user=self.user),
+                    str(self.user.pk),
+                )
+
+            return load_workbook(
+                BytesIO(response.content),
+                read_only=True,
+                data_only=True,
+            )
+
+        workbook = export_workbook()
+
+        try:
+            summary = list(workbook['خلاصه ماهانه'].values)
+            totals = dict(zip(summary[0], summary[1], strict=True))
+
+            self.assertEqual(totals['رزرو لغوشده'], 2)
+            self.assertEqual(totals['لغوشده به علت تعطیلی'], 1)
+            self.assertEqual(totals['جمع کل (تومان)'], 0)
+
+            details = list(workbook['جزئیات رزروها'].values)
+
+            reasons = {row[1]: row[-1] for row in details[1:]}
+
+            self.assertEqual(
+                reasons[automatic.pk],
+                'تعطیل سازمانی',
+            )
+            self.assertEqual(
+                reasons[manual.pk],
+                'علت ثبت نشده',
+            )
+
+        finally:
+            workbook.close()
+
+        self.restore_past_holiday(holiday)
+
+        workbook = export_workbook()
+
+        try:
+            summary = list(workbook['خلاصه ماهانه'].values)
+            totals = dict(zip(summary[0], summary[1], strict=True))
+
+            self.assertEqual(totals['رزرو فعال'], 1)
+            self.assertEqual(totals['رزرو لغوشده'], 1)
+            self.assertEqual(totals['لغوشده به علت تعطیلی'], 0)
+            self.assertEqual(totals['جمع کل (تومان)'], 145_000)
+
+            versions = list(
+                workbook['تاریخچه ویرایش‌ها'].values  # noqa: RUF001
+            )
+
+            self.assertTrue(any(row[1] == automatic.pk and row[-1] == 'تعطیل سازمانی' for row in versions[1:]))
+
+        finally:
+            workbook.close()
 
     def test_holiday_monthly_excel_excludes_cancelled_costs(self):
         from django.test import override_settings

@@ -16,7 +16,12 @@ from openpyxl.utils import get_column_letter
 from core.models import MonthlySubsidyPreference, Profile
 from core.subsidy import jalali_month_bounds, subsidy_deadline
 from food.jalali import format_jalali_date
-from food.models import Drink, Reservation, ReservationItem, Side
+from food.menu_status import (
+    active_holiday_dates,
+    effective_menu_status,
+    menu_status_label,
+)
+from food.models import Drink, Menu, MenuStatus, Reservation, ReservationItem, Side
 
 PERSIAN_WEEKDAYS = ('دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه', 'شنبه', 'یکشنبه')
 
@@ -92,6 +97,7 @@ def export_daily_excel(start_date, end_date):
     # Distinct by display name even on databases where name is not unique.
     sides = list(dict.fromkeys(sides))
     drinks = list(dict.fromkeys(drinks))
+    holiday_dates = active_holiday_dates(start_date, end_date)
     current_items = (
         ReservationItem.objects.filter(is_current=True, is_cancelled=False)
         .select_related('building', 'side', 'drink')
@@ -105,6 +111,8 @@ def export_daily_excel(start_date, end_date):
         .select_related('menu__food', 'menu__category', 'user__profile__department')
         .prefetch_related(Prefetch('items', queryset=current_items, to_attr='export_current_items'))
     )
+    reservations = reservations.exclude(menu__date__in=holiday_dates)
+
     records = []
     for reservation in reservations:
         profile = getattr(reservation.user, 'profile', None)
@@ -119,11 +127,33 @@ def export_daily_excel(start_date, end_date):
                     'personnel': str(personnel),
                     'department': str(department),
                     'food': f'{reservation.menu.food.name} ({reservation.menu.category.name})',
+                    'status': effective_menu_status(reservation.menu, holiday_dates),
                     'quantity': item.food_quantity,
                     'sides': quantities(item, 'side'),
                     'drinks': quantities(item, 'drink'),
                 }
             )
+    holiday_menus = defaultdict(list)
+
+    for menu in Menu.objects.filter(date__in=holiday_dates).select_related('food', 'category'):
+        holiday_menus[menu.date].append(f'{menu.food.name} ({menu.category.name})')
+
+    for day in sorted(holiday_dates):
+        for food in holiday_menus.get(day, ['بدون منو']):
+            records.append(
+                {
+                    'date': day,
+                    'building': '',
+                    'personnel': '',
+                    'department': '',
+                    'food': food,
+                    'status': MenuStatus.HOLIDAY,
+                    'quantity': 0,
+                    'sides': {},
+                    'drinks': {},
+                }
+            )
+
     records.sort(key=lambda r: (r['date'], key_sort(r['building']), key_sort(r['personnel']), r['food']))
 
     workbook = Workbook()
@@ -143,6 +173,7 @@ def export_daily_excel(start_date, end_date):
             'تعداد غذا',
             *map(safe_label, sides),
             *map(safe_label, drinks),
+            'وضعیت منو',
         ]
     )
     for r in records:
@@ -156,6 +187,7 @@ def export_daily_excel(start_date, end_date):
                 r['quantity'],
                 *(r['sides'].get(name, 0) for name in sides),
                 *(r['drinks'].get(name, 0) for name in drinks),
+                menu_status_label(r['status']),
             ]
         )
 
@@ -168,14 +200,29 @@ def export_daily_excel(start_date, end_date):
 
         for target, key in ((order_counts, order_key), (delivery_counts, delivery_key)):
             if key not in target:
-                target[key] = {'food': 0, 'sides': defaultdict(int), 'drinks': defaultdict(int)}
+                target[key] = {
+                    'food': 0,
+                    'sides': defaultdict(int),
+                    'drinks': defaultdict(int),
+                    'status': r['status'],
+                }
             target[key]['food'] += r['quantity']
             for name, amount in r['sides'].items():
                 target[key]['sides'][name] += amount
             for name, amount in r['drinks'].items():
                 target[key]['drinks'][name] += amount
 
-    orders.append(['تاریخ', 'روز', 'نوع غذا', 'خروجی سفارش غذا', *map(safe_label, sides), *map(safe_label, drinks)])
+    orders.append(
+        [
+            'تاریخ',
+            'روز',
+            'نوع غذا',
+            'خروجی سفارش غذا',
+            *map(safe_label, sides),
+            *map(safe_label, drinks),
+            'وضعیت منو',
+        ]
+    )
     for (day, food), totals in sorted(order_counts.items()):
         orders.append(
             [
@@ -185,11 +232,21 @@ def export_daily_excel(start_date, end_date):
                 totals['food'],
                 *(totals['sides'].get(name, 0) for name in sides),
                 *(totals['drinks'].get(name, 0) for name in drinks),
+                menu_status_label(totals['status']),
             ]
         )
 
     delivery.append(
-        ['ساختمان', 'تاریخ', 'روز', 'نوع غذا', 'تعداد غذا', *map(safe_label, sides), *map(safe_label, drinks)]
+        [
+            'ساختمان',
+            'تاریخ',
+            'روز',
+            'نوع غذا',
+            'تعداد غذا',
+            *map(safe_label, sides),
+            *map(safe_label, drinks),
+            'وضعیت منو',
+        ]
     )
     for (building, day, food), totals in sorted(
         delivery_counts.items(), key=lambda item: (key_sort(item[0][0]), item[0][1], item[0][2])
@@ -203,6 +260,7 @@ def export_daily_excel(start_date, end_date):
                 totals['food'],
                 *(totals['sides'].get(name, 0) for name in sides),
                 *(totals['drinks'].get(name, 0) for name in drinks),
+                menu_status_label(totals['status']),
             ]
         )
 

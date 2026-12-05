@@ -270,6 +270,11 @@ class ReservationSerializer(serializers.ModelSerializer):
 
 class WeeklyMenuSerializer(serializers.ModelSerializer):
     category = MenuCategorySerializer(read_only=True)
+    status = serializers.ChoiceField(
+        source='effective_status',
+        choices=MenuStatus.choices,
+        read_only=True,
+    )
     can_reserve = serializers.SerializerMethodField()
     is_holiday = serializers.SerializerMethodField()
     holiday_description = serializers.SerializerMethodField()
@@ -295,6 +300,7 @@ class WeeklyMenuSerializer(serializers.ModelSerializer):
             'food_price',
             'reservation',
             'can_reserve',
+            'status',
             'is_holiday',
             'holiday_description',
         )
@@ -312,18 +318,19 @@ class WeeklyMenuSerializer(serializers.ModelSerializer):
         return ReservationSerializer(reservation, context=self.context).data if reservation else None
 
     def get_is_holiday(self, menu):
-        from food.models import Holiday
-
-        return Holiday.objects.filter(date=menu.date, is_active=True).exists()
+        return menu.effective_status == MenuStatus.HOLIDAY
 
     def get_holiday_description(self, menu):
         from food.models import Holiday
+
+        if hasattr(menu, 'active_holiday_description'):
+            return menu.active_holiday_description
 
         return Holiday.objects.filter(date=menu.date, is_active=True).values_list('description', flat=True).first()
 
     def get_can_reserve(self, menu):
         from food.services import is_reservation_window_open
 
-        return menu.status == MenuStatus.AVAILABLE and is_reservation_window_open(
+        return menu.effective_status == MenuStatus.AVAILABLE and is_reservation_window_open(
             menu, settings.RESERVATION_CUTOFF_HOUR
         )

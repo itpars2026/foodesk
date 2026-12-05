@@ -86,7 +86,10 @@ export type MenuCategory = {
   is_active: boolean
 }
 
+export type MenuStatus = 'avl' | 'res' | 'can' | 'hol'
+
 export type WeeklyMenu = {
+  status?: MenuStatus
   category?: MenuCategory
 
   food_image: string | null
