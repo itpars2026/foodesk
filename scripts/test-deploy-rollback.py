@@ -80,6 +80,37 @@ class RollbackTests(unittest.TestCase):
             timeout=15,
         )
 
+    def test_migration_failure_blocks_rollback(self):
+        script = (
+            MOCK
+            + "\nMIGRATION_STARTED=1\n"
+            + "\n"
+            + HANDLER
+            + "\nfalse\non_exit\n"
+        )
+
+        result = subprocess.run(
+            ["bash", "-c", script],
+            capture_output=True,
+            text=True,
+            check=False,
+            env={
+                "PATH": "/usr/bin:/bin",
+                "MOCK_ROLLBACK_FAILURE": "0",
+            },
+            timeout=15,
+        )
+
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(
+            "automatic application rollback blocked",
+            result.stdout,
+        )
+        self.assertNotIn(
+            "ROLLBACK_VERIFIED=YES",
+            result.stdout,
+        )
+
     def test_successful_rollback(self):
         result = self.run_handler(False)
 

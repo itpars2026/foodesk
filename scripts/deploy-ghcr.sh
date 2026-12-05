@@ -148,8 +148,13 @@ echo "RELEASE_CONFIG_COMPATIBLE=YES"
 OLD_BACKEND="$(docker inspect -f '{{.Config.Image}}' backend)"
 OLD_FRONTEND="$(docker inspect -f '{{.Config.Image}}' frontend)"
 
-OLD_BACKEND_ID="$(docker image inspect -f '{{.Id}}' "$OLD_BACKEND")"
-OLD_FRONTEND_ID="$(docker image inspect -f '{{.Id}}' "$OLD_FRONTEND")"
+OLD_BACKEND_ID="$(docker inspect -f '{{.Image}}' backend)"
+OLD_FRONTEND_ID="$(docker inspect -f '{{.Image}}' frontend)"
+
+test "$(docker image inspect -f '{{.Id}}' "$OLD_BACKEND")" = "$OLD_BACKEND_ID"
+test "$(docker image inspect -f '{{.Id}}' "$OLD_FRONTEND")" = "$OLD_FRONTEND_ID"
+
+echo "ROLLBACK_IMAGE_IDENTITIES=VERIFIED"
 
 echo "Old backend: $OLD_BACKEND"
 echo "Old frontend: $OLD_FRONTEND"
@@ -203,21 +208,217 @@ docker compose config --quiet
 echo "=== DATABASE HEALTH ==="
 test "$(docker inspect -f '{{.State.Health.Status}}' db)" = healthy
 
+RECOVERY_GUARD="$BACKUP_DIR/.migration-in-progress"
+
+if [[ -e "$RECOVERY_GUARD" ]]; then
+  echo "ERROR: Previous migration requires manual recovery review"
+  exit 1
+fi
+
+if [[ -e /opt/nginx/maintenance/enabled ]]; then
+  echo "ERROR: Production is already in maintenance"
+  exit 1
+fi
+
+echo "=== VERIFY PRODUCTION IDENTITY ==="
+
+for service in db backend frontend; do
+  project="$(docker inspect "$service" \
+    --format '{{index .Config.Labels "com.docker.compose.project"}}')"
+
+  test "$project" = food-reservation
+done
+
+DB_VOLUME="$(docker inspect db \
+  --format '{{range .Mounts}}{{if eq .Destination "/var/lib/postgresql/data"}}{{.Name}}{{end}}{{end}}')"
+
+test "$DB_VOLUME" = food-reservation_postgres_data
+
+echo "PRODUCTION_IDENTITY=VERIFIED"
+
+echo "=== DETECT PRODUCTION DATABASE ROLE STATE ==="
+
+DATABASE_ROLE_STATE="$(docker exec -i db psql \
+  -X -q -At \
+  -U food_reservation \
+  -d food_reservation \
+  -v ON_ERROR_STOP=1 \
+  < scripts/database/detect-role-state.sql)"
+
+echo "DATABASE_ROLE_STATE=$DATABASE_ROLE_STATE"
+
+BOOTSTRAP_REQUIRED=0
+
+case "$DATABASE_ROLE_STATE" in
+  LEGACY)
+    if [[ "${PRODUCTION_BOOTSTRAP_APPROVED_SHA:-}" != "$SHA" ]]; then
+      echo "ERROR: Production bootstrap requires separate approval"
+      exit 1
+    fi
+
+    if [[ "${PRODUCTION_MIGRATIONS_APPROVED_SHA:-}" != "$SHA" ]]; then
+      echo "ERROR: Bootstrap requires migration approval"
+      exit 1
+    fi
+
+    BOOTSTRAP_REQUIRED=1
+
+    echo "PRODUCTION_BOOTSTRAP_APPROVAL=GRANTED"
+    ;;
+
+  HARDENED)
+    docker exec -i db psql \
+      -X -q \
+      -U food_reservation \
+      -d food_reservation \
+      -v ON_ERROR_STOP=1 \
+      < scripts/database/verify-production.sql
+
+    echo "PRODUCTION_DATABASE_SECURITY=VERIFIED"
+    ;;
+
+  *)
+    echo "ERROR: Unexpected or incomplete database role state"
+    exit 1
+    ;;
+esac
+
+
+
+
+verify_target_database() {
+echo "=== VERIFY RESTRICTED RUNTIME ==="
+
+docker compose run \
+  --rm --no-deps --pull never \
+  --entrypoint python \
+  backend manage.py shell -c '
+from django.db import connection
+
+with connection.cursor() as c:
+    c.execute("""
+        SELECT current_database(),
+               current_user,
+               session_user
+    """)
+
+    assert c.fetchone() == (
+        "food_reservation",
+        "foodesk_runtime",
+        "foodesk_runtime",
+    )
+
+    c.execute("""
+        SELECT rolsuper,
+               rolcreatedb,
+               rolcreaterole,
+               rolreplication,
+               rolbypassrls
+        FROM pg_roles
+        WHERE rolname = current_user
+    """)
+
+    assert not any(c.fetchone())
+
+    c.execute("""
+        SELECT has_schema_privilege(
+            current_user, %s, %s
+        )
+    """, ["public", "CREATE"])
+
+    assert c.fetchone() == (False,)
+
+print("PRODUCTION_RUNTIME_ROLE=VERIFIED")
+'
+
 echo "=== MIGRATION CHECK ==="
 
 docker compose run --rm \
   --no-deps \
   --pull never \
-  backend python manage.py migrate --plan
+  --entrypoint python \
+  migrator manage.py migrate --plan
 
-# Django exits nonzero if unapplied migrations exist.
-docker compose run --rm \
-  --no-deps \
-  --pull never \
-  backend python manage.py migrate --check || {
+PENDING_MIGRATIONS="$(docker compose run \
+  --rm --no-deps --pull never \
+  --entrypoint python \
+  migrator manage.py shell -c '
+from django.db import connection
+from django.db.migrations.executor import MigrationExecutor
+
+with connection.cursor() as cursor:
+    cursor.execute("SELECT current_user, session_user")
+    assert cursor.fetchone() == ("foodesk_migrator", "foodesk_migrator")
+
+    cursor.execute("SELECT current_database()")
+    assert cursor.fetchone() == ("food_reservation",)
+
+    cursor.execute("""
+        SELECT rolsuper,
+               rolcreatedb,
+               rolcreaterole,
+               rolreplication,
+               rolbypassrls,
+               rolinherit
+        FROM pg_roles
+        WHERE rolname = current_user
+    """)
+
+    assert not any(cursor.fetchone())
+
+    cursor.execute("""
+        SELECT has_schema_privilege(
+            current_user, %s, %s
+        )
+    """, ["public", "CREATE"])
+
+    assert cursor.fetchone() == (True,)
+
+
+executor = MigrationExecutor(connection)
+executor.loader.check_consistent_history(connection)
+plan = executor.migration_plan(executor.loader.graph.leaf_nodes())
+
+unknown = (
+    set(executor.loader.applied_migrations)
+    - set(executor.loader.disk_migrations)
+)
+
+if unknown:
+    raise RuntimeError(
+        f"Unknown applied migrations: {sorted(unknown)}"
+    )
+
+if any(backwards for _, backwards in plan):
+    raise RuntimeError("Reverse migrations are forbidden")
+
+print("PENDING_MIGRATIONS=" + str(len(plan)))
+')"
+
+echo "$PENDING_MIGRATIONS"
+
+PENDING_COUNT="$(printf '%s\n' "$PENDING_MIGRATIONS" |
+  sed -n 's/^PENDING_MIGRATIONS=\([0-9][0-9]*\)$/\1/p')"
+
+[[ "$PENDING_COUNT" =~ ^[0-9]+$ ]]
+
+if (( PENDING_COUNT > 0 )); then
+  if [[ "${PRODUCTION_MIGRATIONS_APPROVED_SHA:-}" != "$SHA" ]]; then
     echo "ERROR: Pending migrations require separate approval"
     exit 1
-  }
+  fi
+
+  echo "PRODUCTION_MIGRATION_APPROVAL=GRANTED"
+fi
+
+}
+
+if (( BOOTSTRAP_REQUIRED )); then
+  bash scripts/database/activate-production-roles.sh check
+  PENDING_COUNT=0
+else
+  verify_target_database
+fi
 
 if [[ "$DEPLOY_DRY_RUN" == 1 ]]; then
   echo "=== DRY-RUN COMPLETED ==="
@@ -229,31 +430,43 @@ if [[ "$DEPLOY_DRY_RUN" == 1 ]]; then
   exit 0
 fi
 
+DEPLOY_STARTED=0
+MIGRATION_STARTED=0
+MAINTENANCE_STARTED=0
+RELEASE_PERSISTENCE_STARTED=0
+
 echo "=== BACKUP DATABASE ==="
 mkdir -p "$BACKUP_DIR"
 
 STAMP="$(date -u +%Y%m%d_%H%M%S)"
 BACKUP="$BACKUP_DIR/foodesk_predeploy_${STAMP}_${SHA:0:12}.dump"
 
-docker compose exec -T db sh -ec \
-  'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
-  > "$BACKUP"
-
-test -s "$BACKUP"
-
-docker compose exec -T db pg_restore -l \
-  < "$BACKUP" > /dev/null
-
-chmod 600 "$BACKUP"
-
-echo "Backup archive checked: $BACKUP"
-
-DEPLOY_STARTED=0
-
 on_exit() {
   local result=$?
   trap - EXIT
   set +e
+
+  if [[ "$result" -ne 0 && "${MIGRATION_STARTED:-0}" -eq 1 ]]; then
+    echo "CRITICAL: Migration started; automatic application rollback blocked"
+    echo "DATABASE_ROLLBACK=NOT_PERFORMED"
+    echo "MAINTENANCE_MUST_REMAIN_ENABLED=YES"
+    echo "BACKUP: $BACKUP"
+    exit "$result"
+  fi
+
+  if [[ "$result" -ne 0 && "${MAINTENANCE_STARTED:-0}" -eq 1 ]]; then
+    echo "CRITICAL: Maintenance operation failed"
+    echo "AUTOMATIC_ROLLBACK=BLOCKED"
+    echo "MANUAL_RECOVERY_REQUIRED=YES"
+    exit "$result"
+  fi
+
+  if [[ "$result" -ne 0 && "${RELEASE_PERSISTENCE_STARTED:-0}" -eq 1 ]]; then
+    echo "CRITICAL: Release persistence requires manual verification"
+    echo "AUTOMATIC_ROLLBACK=BLOCKED"
+    echo "ENV_BACKUP: ${ENV_BACKUP:-unknown}"
+    exit "$result"
+  fi
 
   if [[ "$result" -ne 0 && "$DEPLOY_STARTED" -eq 1 ]]; then
     echo "=== DEPLOYMENT FAILED: ATTEMPTING ROLLBACK ==="
@@ -302,7 +515,198 @@ on_exit() {
   exit "$result"
 }
 
+disable_runtime_login() {
+  echo "=== DISABLE RUNTIME DATABASE LOGIN ==="
+
+  docker exec db psql \
+    -X -q \
+    -U food_reservation \
+    -d food_reservation \
+    -v ON_ERROR_STOP=1 \
+    -c "ALTER ROLE foodesk_runtime NOLOGIN;"
+
+  test "$(docker exec db psql \
+    -X -q -At \
+    -U food_reservation \
+    -d food_reservation \
+    -v ON_ERROR_STOP=1 \
+    -c "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'foodesk_runtime';")" = f
+
+  echo "PRODUCTION_RUNTIME_LOGIN=DISABLED"
+
+}
+
 trap on_exit EXIT
+
+
+if (( BOOTSTRAP_REQUIRED || PENDING_COUNT > 0 )); then
+  (
+    set -o noclobber
+    printf 'SHA=%s\nBACKUP=%s\n' "$SHA" "$BACKUP" > "$RECOVERY_GUARD"
+  )
+
+  MAINTENANCE_STARTED=1
+
+  echo "=== ENABLE PRODUCTION MAINTENANCE ==="
+
+  bash scripts/production-maintenance.sh on
+
+  echo "=== STOP APPLICATION WRITERS ==="
+
+  docker compose stop --timeout 60 frontend backend
+
+  for service in frontend backend; do
+    test "$(docker inspect -f '{{.State.Running}}' "$service")" = false
+  done
+
+  if (( ! BOOTSTRAP_REQUIRED )); then
+    disable_runtime_login
+  fi
+
+  echo "=== VERIFY DATABASE CONNECTIONS ==="
+
+  REMAINING_CONNECTIONS="$(docker exec db psql \
+    -X -q -At \
+    -U food_reservation \
+    -d food_reservation \
+    -v ON_ERROR_STOP=1 \
+    -c "
+      SELECT count(*)
+      FROM pg_stat_activity
+      WHERE datname = current_database()
+        AND backend_type = 'client backend'
+        AND pid <> pg_backend_pid();
+    ")"
+
+  echo "REMAINING_CONNECTIONS=$REMAINING_CONNECTIONS"
+
+  test "$REMAINING_CONNECTIONS" = 0
+fi
+
+docker compose exec -T db sh -ec \
+  'pg_dump -Fc -U "$POSTGRES_USER" -d "$POSTGRES_DB"' \
+  > "$BACKUP"
+
+test -s "$BACKUP"
+
+docker compose exec -T db pg_restore -l \
+  < "$BACKUP" > /dev/null
+
+chmod 600 "$BACKUP"
+
+sha256sum "$BACKUP" > "$BACKUP.sha256"
+sha256sum -c "$BACKUP.sha256"
+
+echo "PRODUCTION_BACKUP_VERIFIED=YES"
+
+echo "Backup archive checked: $BACKUP"
+
+echo "=== BACKUP PRODUCTION ENVIRONMENT ==="
+
+ENV_BACKUP="${BACKUP}.env.bak"
+
+test -f .env
+test ! -L .env
+
+install -m 600 .env "$ENV_BACKUP"
+
+cmp -s .env "$ENV_BACKUP"
+
+echo "PRODUCTION_ENV_BACKUP=VERIFIED"
+
+if (( BOOTSTRAP_REQUIRED )); then
+
+  echo "=== BEGIN PRODUCTION DATABASE BOOTSTRAP ==="
+
+  # Ownership changes are a rollback boundary.
+  MIGRATION_STARTED=1
+
+  echo "=== APPLY DATABASE HARDENING ==="
+
+  docker exec -i db psql \
+    -X \
+    -U food_reservation \
+    -d food_reservation \
+    -v ON_ERROR_STOP=1 \
+    < scripts/database/harden-production.sql
+
+  echo "=== ACTIVATE PRODUCTION DATABASE ROLES ==="
+
+  bash scripts/database/activate-production-roles.sh activate
+
+  echo "=== VERIFY HARDENED DATABASE ==="
+
+  docker exec -i db psql \
+    -X -q \
+    -U food_reservation \
+    -d food_reservation \
+    -v ON_ERROR_STOP=1 \
+    < scripts/database/verify-production.sql
+
+  verify_target_database
+
+  if (( PENDING_COUNT > 0 )); then
+    disable_runtime_login
+
+    test "$(docker exec db psql \
+      -X -q -At \
+      -U food_reservation \
+      -d food_reservation \
+      -v ON_ERROR_STOP=1 \
+      -c "
+        SELECT count(*)
+        FROM pg_stat_activity
+        WHERE datname = current_database()
+          AND backend_type = 'client backend'
+          AND pid <> pg_backend_pid();
+      ")" = 0
+  fi
+
+  echo "PRODUCTION_DATABASE_BOOTSTRAP=SUCCESS"
+fi
+
+
+
+
+if (( PENDING_COUNT > 0 )); then
+  MIGRATION_STARTED=1
+
+  echo "=== APPLY APPROVED PRODUCTION MIGRATIONS ==="
+
+  docker compose run \
+    --rm --no-deps --pull never \
+    --entrypoint python \
+    migrator manage.py migrate --noinput
+
+  echo "PRODUCTION_MIGRATIONS=SUCCESS"
+
+  echo "=== RESTORE RUNTIME DATABASE LOGIN ==="
+
+  docker exec db psql \
+    -X -q \
+    -U food_reservation \
+    -d food_reservation \
+    -v ON_ERROR_STOP=1 \
+    -c "ALTER ROLE foodesk_runtime LOGIN;"
+
+  test "$(docker exec db psql \
+    -X -q -At \
+    -U food_reservation \
+    -d food_reservation \
+    -v ON_ERROR_STOP=1 \
+    -c "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'foodesk_runtime';")" = t
+
+  echo "PRODUCTION_RUNTIME_LOGIN=RESTORED"
+
+fi
+
+echo "=== VERIFY TARGET MIGRATION STATE ==="
+
+docker compose run \
+  --rm --no-deps --pull never \
+  --entrypoint python \
+  backend manage.py migrate --check
+
 
 echo "=== DEPLOY APPLICATION ==="
 DEPLOY_STARTED=1
@@ -326,6 +730,29 @@ done
 
 test "$(docker inspect -f '{{.Image}}' backend)" = "$NEW_BACKEND_ID"
 test "$(docker inspect -f '{{.Image}}' frontend)" = "$NEW_FRONTEND_ID"
+
+echo "=== PERSIST VERIFIED PRODUCTION RELEASE ==="
+
+if (( ! MAINTENANCE_STARTED )); then
+  (
+    set -o noclobber
+    printf 'SHA=%s\nBACKUP=%s\nPHASE=release-persistence\n' \
+      "$SHA" "$BACKUP" > "$RECOVERY_GUARD"
+  )
+fi
+
+RELEASE_PERSISTENCE_STARTED=1
+
+python3 scripts/persist-production-release.py .env "$SHA"
+
+if (( MAINTENANCE_STARTED )); then
+  echo "=== DISABLE PRODUCTION MAINTENANCE ==="
+
+  bash scripts/production-maintenance.sh off
+
+fi
+
+rm -- "$RECOVERY_GUARD"
 
 echo "=== DEPLOYMENT SUCCESSFUL ==="
 

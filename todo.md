@@ -69,23 +69,37 @@
 - [x] اصلاح اسکریپت استقرار برای Migrator
 - [x] اعتبارسنجی سخت‌گیرانه OpenAPI در محیط تست
 - [x] افزودن OpenAPI Validation به Workflow
-- [ ] تأیید اجرای Workflow جدید در GitHub Actions
+- [x] تأیید اجرای Workflow جدید در GitHub Actions
 - [x] بازیابی کامل Backup دیتابیس Staging در محیط مستقل
-- [ ] استقرار نسخه جدید در Staging
+- [x] استقرار نسخه جدید در Staging
 - [x] آزمایش Migrationهای جدید با Migrator محدود در Recovery
-- [ ] اجرای Migrationهای جدید در Staging
+- [x] اجرای Migrationهای جدید در Staging
 - [ ] تست عملیاتی نسخه جدید در Staging
+- [x] دو آزمایش بازیابی دیتابیس واقعی Production
+- [x] اعتبارسنجی یکپارچگی داده‌های مالی در Recovery
+- [x] پیاده‌سازی Maintenance Mode
+- [x] پیاده‌سازی Bootstrap دیتابیس Production
+- [x] مجوز مستقل Bootstrap و Migration
+- [x] محافظ Rollback و Recovery Guard
+- [x] ذخیره پایدار SHA نسخه مستقر
+- [x] تفکیک Secretهای Runtime و Migrator در سورس
+- [x] تست ۳۶ سناریوی شبیه‌سازی‌شده Production
 - [ ] تفکیک نقش‌های PostgreSQL در Production
 - [ ] انتشار کنترل‌شده نسخه جدید در Production
+- [ ] چرخش رمز مدیریتی PostgreSQL پس از استقرار
+- [ ] پاک‌سازی محیط‌های موقت Recovery
+- [ ] آزمایش بازیابی کامل زیرساخت Production
+
 
 ## وضعیت تست‌ها
 
 آخرین نتایج ثبت‌شده محلی:
 
-- Backend: 284 passed
+- Backend: 288 passed (latest verified application release)
 - Frontend: 163 passed
-- CI/CD integration and simulated E2E: 8 passed
-- Total: 455 passed
+- Deployment safety: 28 Python tests passed
+- Production deployment: 36 simulated scenarios passed
+- Shell deployment guards: 3 passed
 - Ruff: passed
 - ESLint: passed
 - TypeScript: passed
@@ -113,6 +127,7 @@
 - [README فارسی](README-fa.md)
 - [Database Security](docs/database-security.md)
 - [Staging Deployment](docs/staging-deployment.md)
+- [Production Deployment](docs/production-deployment.md)
 - [Backup and Recovery](docs/backup-restore.md)
 - [Holiday Management](docs/holiday-management.md)
 

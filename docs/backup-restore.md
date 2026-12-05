@@ -113,3 +113,36 @@ Production database restoration, media recovery, secret recovery
 and automated cluster-role reconstruction remain unverified.
 
 Production and Staging health checks passed after the rehearsal.
+
+## Production recovery rehearsals
+
+Date: 2026-12-05
+
+Two isolated PostgreSQL 17 recovery environments were
+restored from a real Production database archive.
+
+Verified results:
+
+- Original database: 28 application tables and 27 sequences.
+- Original migration history: 45 applied migrations.
+- Target migration history: 54 applied migrations.
+- Nine migrations completed using the restricted migrator.
+- Application table ownership assigned to foodesk_migrator.
+- Restricted runtime permissions validated.
+- SCRAM authentication validated.
+- Original application data preserved during hardening.
+- Reservation history and financial totals preserved.
+- All three holiday protection triggers enabled.
+- Both recovery environments produced matching application
+  table and sequence fingerprints after migration,
+  excluding migration execution timestamps.
+
+The live Production database was not modified.
+
+These rehearsals supersede the earlier limitation concerning
+Production database restoration and content comparison.
+
+Complete infrastructure recovery, off-site backup validation,
+media restoration and secret recovery remain separate tasks.
+
+See [Production Deployment](production-deployment.md).

@@ -53,14 +53,14 @@ services:
       MONTHLY_SUBSIDY_ENABLED: ${DOCKER_COMPOSE_MONTHLY_SUBSIDY_ENABLED:-false}
 
       POSTGRES_DB: ${POSTGRES_DB:-food_reservation}
-      POSTGRES_USER: ${POSTGRES_USER:-food_reservation}
-      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
+      POSTGRES_USER: foodesk_runtime
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_runtime_password
       POSTGRES_HOST: db
       POSTGRES_PORT: '5432'
 
     secrets:
     - django_secret_key
-    - postgres_password
+    - postgres_runtime_password
 
     volumes:
     - food_media:/app/media
@@ -99,6 +99,43 @@ services:
       retries: 5
       start_period: 30s
 
+
+  migrator:
+    image: ${BACKEND_IMAGE_REPOSITORY:-food-reservation-backend}:${BACKEND_IMAGE_TAG:-latest}
+    pull_policy: never
+    profiles:
+    - migration
+    restart: 'no'
+    security_opt:
+    - no-new-privileges:true
+    mem_limit: 512m
+    environment:
+      DJANGO_SETTINGS_MODULE: config.settings.production
+      DJANGO_DEBUG: 'false'
+      DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
+      DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:?Set DJANGO_ALLOWED_HOSTS}
+      DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:?Set DJANGO_CSRF_TRUSTED_ORIGINS}
+      RESERVATION_CUTOFF_HOUR: ${DOCKER_COMPOSE_RESERVATION_CUTOFF_HOUR:-10}
+      MONTHLY_SUBSIDY_CUTOFF_DAY: ${DOCKER_COMPOSE_MONTHLY_SUBSIDY_CUTOFF_DAY:-20}
+      MONTHLY_SUBSIDY_ENABLED: ${DOCKER_COMPOSE_MONTHLY_SUBSIDY_ENABLED:-false}
+      POSTGRES_DB: ${POSTGRES_DB:-food_reservation}
+      POSTGRES_USER: foodesk_migrator
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_migrator_password
+      POSTGRES_HOST: db
+      POSTGRES_PORT: '5432'
+    secrets:
+    - django_secret_key
+    - postgres_migrator_password
+    networks:
+    - food_db_net
+    depends_on:
+      db:
+        condition: service_healthy
+    command:
+    - python
+    - manage.py
+    - migrate
+    - --plan
 
   frontend:
     image: ${FRONTEND_IMAGE_REPOSITORY:-food-reservation-frontend}:${FRONTEND_IMAGE_TAG:-latest}
@@ -166,3 +203,8 @@ secrets:
     file: ./secrets/django_secret_key.txt
   postgres_password:
     file: ./secrets/postgres_password.txt
+
+  postgres_runtime_password:
+    file: ./secrets/postgres_runtime_password.txt
+  postgres_migrator_password:
+    file: ./secrets/postgres_migrator_password.txt

@@ -75,3 +75,9 @@ python3 scripts/test-staging-runner-e2e.py
 echo "STAGING_RUNNER_E2E_TESTS=SUCCESS"
 
 echo "DEPLOY_SAFETY_TESTS=SUCCESS"
+
+echo "=== PRODUCTION RUNNER E2E TESTS ==="
+
+python3 scripts/test-production-runner-e2e.py
+
+echo "PRODUCTION_RUNNER_E2E_TESTS=SUCCESS"
