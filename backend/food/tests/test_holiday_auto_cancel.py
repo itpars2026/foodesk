@@ -672,7 +672,39 @@ class HolidayAutoCancelTests(TestCase):
         from food.menu_status import effective_menu_status
         from food.models import MenuStatus
 
+        def assert_reserved_excel():
+            with override_settings(MONTHLY_SUBSIDY_ENABLED=False):
+                response = export_daily_excel(self.day, self.day)
+
+            workbook = load_workbook(
+                BytesIO(response.content),
+                read_only=True,
+                data_only=True,
+            )
+
+            try:
+                sheets = (
+                    ('جزئیات رزرو', 5),
+                    ('سفارش', 3),
+                    ('تحویل ساختمان‌ها', 4),  # noqa: RUF001
+                )
+
+                for sheet_name, quantity_index in sheets:
+                    with self.subTest(sheet=sheet_name):
+                        rows = list(workbook[sheet_name].values)
+
+                        self.assertEqual(rows[0][-1], 'وضعیت رزرو')
+                        self.assertGreater(len(rows), 1)
+                        self.assertTrue(all(row[-1] == 'رزرو شده' for row in rows[1:]))
+                        self.assertEqual(
+                            sum(row[quantity_index] for row in rows[1:]),
+                            2,
+                        )
+            finally:
+                workbook.close()
+
         reservations = self.create_reservations()
+        assert_reserved_excel()
 
         holiday = Holiday.objects.create(
             date=self.day,
@@ -724,7 +756,7 @@ class HolidayAutoCancelTests(TestCase):
 
                     self.assertEqual(
                         rows[0][-1],
-                        'وضعیت منو',
+                        'وضعیت رزرو',
                     )
 
                     # Two menu categories and one day without menu.
@@ -759,6 +791,8 @@ class HolidayAutoCancelTests(TestCase):
         for reservation in reservations:
             reservation.refresh_from_db()
             self.assertEqual(reservation.total_price, 145_000)
+
+        assert_reserved_excel()
 
     def test_holiday_history_excel_preserves_cancellation_reason(self):
         from django.test import override_settings

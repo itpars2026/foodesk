@@ -320,7 +320,7 @@ class ManagementReportTests(TestCase):
                 2,
                 2,
                 3,
-                'قابل رزرو',
+                'رزرو شده',
             ),
         )
 
@@ -528,7 +528,7 @@ class ManagementReportTests(TestCase):
                 'Side B',
                 'Drink A',
                 'Drink B',
-                'وضعیت منو',
+                'وضعیت رزرو',
             ),
         )
         self.assertEqual(workbook.sheetnames, ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'])
@@ -537,7 +537,7 @@ class ManagementReportTests(TestCase):
         order_rows = list(workbook['سفارش'].values)
         self.assertEqual(order_rows[1][3:8], (4, 3, 1, 2, 1))
         delivery_rows = list(workbook['تحویل ساختمان‌ها'].values)
-        self.assertEqual(delivery_rows[0][-5:], ('Side A', 'Side B', 'Drink A', 'Drink B', 'وضعیت منو'))
+        self.assertEqual(delivery_rows[0][-5:], ('Side A', 'Side B', 'Drink A', 'Drink B', 'وضعیت رزرو'))
 
         # Building and department remain text; personnel is numeric.
         for column in (2, 4):
@@ -593,11 +593,11 @@ class ManagementReportTests(TestCase):
         self.assertEqual(workbook.sheetnames, ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'])
         details = list(workbook['جزئیات رزرو'].values)
         self.assertEqual([row[1] for row in details[1:]], ['2101', '2102', '2301'])
-        self.assertEqual(details[0][-3:], ('Unused Side', 'Unused Drink', 'وضعیت منو'))
-        self.assertTrue(all(row[-3:] == (0, 0, 'قابل رزرو') for row in details[1:]))
+        self.assertEqual(details[0][-3:], ('Unused Side', 'Unused Drink', 'وضعیت رزرو'))
+        self.assertTrue(all(row[-3:] == (0, 0, 'رزرو شده') for row in details[1:]))
         delivery = list(workbook['تحویل ساختمان‌ها'].values)
         self.assertEqual([(row[0], row[4]) for row in delivery[1:]], [('21', 3), ('23', 3)])
-        self.assertEqual([row[-3:] for row in delivery[1:]], [(0, 0, 'قابل رزرو'), (0, 0, 'قابل رزرو')])
+        self.assertEqual([row[-3:] for row in delivery[1:]], [(0, 0, 'رزرو شده'), (0, 0, 'رزرو شده')])
         self.assertEqual(workbook['تحویل ساختمان‌ها'].cell(2, 1).number_format, '@')
         workbook.close()
 

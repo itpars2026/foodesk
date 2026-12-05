@@ -18,7 +18,6 @@ from core.subsidy import jalali_month_bounds, subsidy_deadline
 from food.jalali import format_jalali_date
 from food.menu_status import (
     active_holiday_dates,
-    effective_menu_status,
     menu_status_label,
 )
 from food.models import Drink, Menu, MenuStatus, Reservation, ReservationItem, Side
@@ -127,7 +126,7 @@ def export_daily_excel(start_date, end_date):
                     'personnel': str(personnel),
                     'department': str(department),
                     'food': f'{reservation.menu.food.name} ({reservation.menu.category.name})',
-                    'status': effective_menu_status(reservation.menu, holiday_dates),
+                    'status': reservation.status,
                     'quantity': item.food_quantity,
                     'sides': quantities(item, 'side'),
                     'drinks': quantities(item, 'drink'),
@@ -173,7 +172,7 @@ def export_daily_excel(start_date, end_date):
             'تعداد غذا',
             *map(safe_label, sides),
             *map(safe_label, drinks),
-            'وضعیت منو',
+            'وضعیت رزرو',
         ]
     )
     for r in records:
@@ -220,7 +219,7 @@ def export_daily_excel(start_date, end_date):
             'خروجی سفارش غذا',
             *map(safe_label, sides),
             *map(safe_label, drinks),
-            'وضعیت منو',
+            'وضعیت رزرو',
         ]
     )
     for (day, food), totals in sorted(order_counts.items()):
@@ -245,7 +244,7 @@ def export_daily_excel(start_date, end_date):
             'تعداد غذا',
             *map(safe_label, sides),
             *map(safe_label, drinks),
-            'وضعیت منو',
+            'وضعیت رزرو',
         ]
     )
     for (building, day, food), totals in sorted(
