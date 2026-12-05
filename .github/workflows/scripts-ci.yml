@@ -9,6 +9,9 @@ on:
       - 'scripts/**'
       - '.github/workflows/scripts-ci.yml'
       - '.github/workflows/staging-deploy.yml'
+      - '.github/workflows/manual-production-deploy.yml'
+      - '.github/workflows/deploy.yml'
+      - 'docker-compose.yml'
 
   pull_request:
     branches:
@@ -17,6 +20,9 @@ on:
       - 'scripts/**'
       - '.github/workflows/scripts-ci.yml'
       - '.github/workflows/staging-deploy.yml'
+      - '.github/workflows/manual-production-deploy.yml'
+      - '.github/workflows/deploy.yml'
+      - 'docker-compose.yml'
 
   workflow_dispatch:
 

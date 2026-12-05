@@ -2,6 +2,11 @@ name: Manual Production Deploy
 
 on:
   workflow_dispatch:
+    inputs:
+      release_sha:
+        description: "Approved 40-character release SHA"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -63,12 +68,37 @@ jobs:
         shell: bash
         env:
           VPS_USER: ${{ secrets.VPS_USER }}
-          RELEASE_SHA: 87008c65d70c6f08ec5543279bd6135a4814661b
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          PRODUCTION_GATE: ${{ vars.ENABLE_PRODUCTION_DEPLOY }}
+          MIGRATIONS_APPROVED_SHA: ${{ vars.PRODUCTION_MIGRATIONS_APPROVED_SHA }}
+          BOOTSTRAP_APPROVED_SHA: ${{ vars.PRODUCTION_BOOTSTRAP_APPROVED_SHA }}
         run: |
           set -euo pipefail
 
           test -n "$VPS_USER"
+
+          if [[ -n "$BOOTSTRAP_APPROVED_SHA" ]]; then
+            [[ "$BOOTSTRAP_APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]
+            test "$BOOTSTRAP_APPROVED_SHA" = "$RELEASE_SHA"
+            test "$MIGRATIONS_APPROVED_SHA" = "$RELEASE_SHA"
+          fi
+
+          if [[ -n "$MIGRATIONS_APPROVED_SHA" ]]; then
+            [[ "$MIGRATIONS_APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]
+            test "$MIGRATIONS_APPROVED_SHA" = "$RELEASE_SHA"
+          fi
           [[ "$RELEASE_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          if [[ "$PRODUCTION_GATE" != true ]]; then
+            echo "ERROR: Production deployment gate is disabled"
+            exit 1
+          fi
+
+          if [[ "$RELEASE_SHA" != "$WORKFLOW_SHA" ]]; then
+            echo "ERROR: Release SHA must match workflow SHA"
+            exit 1
+          fi
 
           ssh \
             -i "$HOME/.ssh/foodesk_key" \
@@ -79,10 +109,12 @@ jobs:
             -o ServerAliveInterval=10 \
             -o ServerAliveCountMax=3 \
             "$VPS_USER@100.124.173.20" \
-            bash -se -- "$RELEASE_SHA" <<'REMOTE'
+            bash -se -- "$RELEASE_SHA" "${MIGRATIONS_APPROVED_SHA:-none}" "${BOOTSTRAP_APPROVED_SHA:-none}" <<'REMOTE'
           set -Eeuo pipefail
 
           SHA="$1"
+          MIGRATIONS_APPROVED_SHA="$2"
+          BOOTSTRAP_APPROVED_SHA="$3"
           cd /opt/food
 
           echo "=== VERIFY GIT STATE ==="
@@ -90,7 +122,10 @@ jobs:
           test "$(git branch --show-current)" = main
           test -z "$(git status --porcelain)"
 
-          git merge-base --is-ancestor "$SHA" HEAD
+          if [[ "$(git rev-parse HEAD)" != "$SHA" ]]; then
+            echo "ERROR: VPS HEAD does not match approved release SHA"
+            exit 1
+          fi
 
           echo "=== VERIFY APPLICATION COMPATIBILITY ==="
 
@@ -120,6 +155,8 @@ jobs:
 
           echo "=== DEPLOY VERIFIED RELEASE ==="
 
+          PRODUCTION_BOOTSTRAP_APPROVED_SHA="$BOOTSTRAP_APPROVED_SHA" \
+          PRODUCTION_MIGRATIONS_APPROVED_SHA="$MIGRATIONS_APPROVED_SHA" \
           ALLOW_PRODUCTION_DEPLOY=true \
           IMAGE_SOURCE=registry \
           DEPLOY_DRY_RUN=0 \

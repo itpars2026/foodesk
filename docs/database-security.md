@@ -4,14 +4,18 @@
 
 The three-role database architecture is active in Staging.
 
-Production migration to this architecture is pending.
+Production role separation has been implemented and
+verified in two isolated recovery rehearsals.
+
+Live Production migration to this architecture is pending.
 Do not assume Production already uses restricted database roles.
 
 ## Database roles
 
 | Role | Purpose |
 |---|---|
-| foodesk_staging | Database administration and recovery |
+| foodesk_staging | Staging database administration and recovery |
+| food_reservation | Production database administration and recovery |
 | foodesk_migrator | Schema migrations and application object ownership |
 | foodesk_runtime | Django application runtime |
 
@@ -50,7 +54,8 @@ to the runtime role when migrations create new objects.
 
 ## Secret isolation
 
-Staging uses the following PostgreSQL password files:
+Staging and the prepared Production configuration
+use the following PostgreSQL password files:
 
 - secrets/postgres_password.txt
 - secrets/postgres_runtime_password.txt
@@ -81,9 +86,24 @@ Docker Compose secrets do not encrypt their source files at rest.
 - Run tests against a dedicated test database.
 - Never use Production as a Django test database server.
 
+## Verification status
+
+- Restricted Staging migrations completed successfully.
+- Production database restoration rehearsed twice.
+- Runtime and migrator privilege separation verified.
+- Database ownership and default privileges verified.
+- SCRAM password authentication verified in recovery.
+- Runtime LOGIN and NOLOGIN controls verified.
+- Production bootstrap and deployment runner implemented.
+- Deployment failure scenarios covered by simulated tests.
+
 ## Remaining work
 
-- Deploy the candidate image using the restricted Staging migrator.
-- Verify full Production infrastructure recovery.
-- Apply and validate equivalent role separation in Production.
+- Complete final Staging operational acceptance.
+- Apply role separation to live Production.
+- Verify Production bootstrap with actual secrets.
+- Rotate the legacy administrative password.
 - Review table-specific runtime privileges.
+- Verify complete infrastructure disaster recovery.
+
+See [Production Deployment](production-deployment.md).
