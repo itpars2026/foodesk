@@ -16,6 +16,7 @@
     "test:coverage": "vitest run --coverage"
   },
   "dependencies": {
+    "@tanstack/react-query": "5.108.6",
     "axios": "^1.21.0",
     "lucide-react": "^0.468.0",
     "react": "^19.1.0",
