@@ -1,7 +1,6 @@
 import { act, screen, waitFor } from '@testing-library/react'
 import { http, HttpResponse } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
-import { focusManager } from '@tanstack/react-query'
 
 import {
   RESERVATIONS_CHANGED_EVENT,
@@ -330,7 +329,7 @@ describe('Wallet query lifecycle', () => {
       ),
     )
 
-    focusManager.setFocused(true)
+    window.dispatchEvent(new Event('focus'))
 
     const view = renderWithQueryClient(<WalletProbe />)
 
@@ -342,13 +341,12 @@ describe('Wallet query lifecycle', () => {
       expect(requests).toBe(1)
 
       await act(async () => {
-        focusManager.setFocused(false)
       })
 
       expect(requests).toBe(1)
 
       await act(async () => {
-        focusManager.setFocused(true)
+        window.dispatchEvent(new Event('focus'))
       })
 
       await waitFor(() => {
@@ -361,7 +359,6 @@ describe('Wallet query lifecycle', () => {
     } finally {
       view.unmount()
       view.queryClient.clear()
-      focusManager.setFocused(undefined)
     }
   })
 })

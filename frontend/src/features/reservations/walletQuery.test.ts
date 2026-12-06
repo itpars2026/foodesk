@@ -24,10 +24,10 @@ describe('Wallet query policy', () => {
     )
   })
 
-  it('refreshes when the application becomes active again', () => {
+  it('delegates browser focus refresh to the wallet lifecycle hook', () => {
     expect(
       walletQuery().refetchOnWindowFocus,
-    ).toBe(true)
+    ).toBe(false)
   })
 
   it('refreshes after reconnecting to the network', () => {

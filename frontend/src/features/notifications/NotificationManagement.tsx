@@ -1,26 +1,16 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { notificationQueries } from './queries'
+import { useNotificationMutations } from './mutations'
+import { useSessionMutationScope } from '../../app/sessionMutationScope'
 import type { FormEvent } from 'react'
 import { Bell, Send } from 'lucide-react'
-import { api } from '../../api/client'
-import { getSession } from '../../api/endpoints'
 import { buttonClass } from '../../components/ui/buttonStyles'
 import ErrorMessage from '../../components/ui/ErrorMessage'
 import { getApiMessage } from '../../utils/errors'
 import { formatNumber } from '../../utils/format'
 
 type NotificationType = 'info' | 'reminder' | 'warning'
-
-type TargetRole = {
-  name: string
-}
-
-type CreateResponse = {
-  id: number
-  title: string
-  recipient_count: number
-  send_to_all: boolean
-  role_names: string[]
-}
 
 const roleLabels: Record<string, string> = {
   Employee: 'کارمند',
@@ -31,58 +21,47 @@ const roleLabels: Record<string, string> = {
 const fieldClass =
   'min-h-11 w-full rounded-lg border border-line bg-surface px-3 py-2 text-ink'
 
-export default function NotificationManagement() {
-  const [isSuperAdmin, setIsSuperAdmin] = useState(false)
-  const [initializing, setInitializing] = useState(true)
-  const [initializationFailed, setInitializationFailed] = useState(false)
-  const [roles, setRoles] = useState<TargetRole[]>([])
+type NotificationManagementProps = {
+  isSuperAdmin: boolean
+}
+
+export default function NotificationManagement({
+  isSuperAdmin,
+}: NotificationManagementProps) {
+
+  const mutations = useNotificationMutations()
+  const scope = useSessionMutationScope()
+  const mounted = useRef(false)
+  const submittingRef = useRef(false)
+
+  const rolesQuery = useQuery({
+    ...notificationQueries.roles(),
+    enabled: isSuperAdmin,
+  })
+
+  const roles = rolesQuery.data ?? []
+
+  const initializing =
+    isSuperAdmin && rolesQuery.isPending
+
+  const initializationFailed =
+    isSuperAdmin && rolesQuery.isError
+
+  const submitting = mutations.create.isPending
   const [title, setTitle] = useState('')
   const [message, setMessage] = useState('')
   const [notificationType, setNotificationType] =
     useState<NotificationType>('info')
   const [sendToAll, setSendToAll] = useState(true)
   const [selectedRoles, setSelectedRoles] = useState<string[]>([])
-  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
 
   useEffect(() => {
-    let active = true
-
-    async function initialize() {
-      try {
-        const session = await getSession()
-
-        if (!active) return
-
-        if (!('is_superuser' in session)) {
-          throw new Error('نشست کاربری معتبر نیست.')
-        }
-
-        if (session.is_superuser) {
-          const availableRoles = await api<TargetRole[]>(
-            '/notifications/manage/roles',
-          )
-
-          if (!active) return
-
-          setRoles(availableRoles)
-          setIsSuperAdmin(true)
-        }
-      } catch (cause) {
-        if (active) {
-          setInitializationFailed(true)
-          setError(getApiMessage(cause))
-        }
-      } finally {
-        if (active) setInitializing(false)
-      }
-    }
-
-    void initialize()
+    mounted.current = true
 
     return () => {
-      active = false
+      mounted.current = false
     }
   }, [])
 
@@ -97,7 +76,13 @@ export default function NotificationManagement() {
   async function createNotification(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (submitting || initializing) return
+    if (
+      submitting ||
+      submittingRef.current ||
+      initializing ||
+      initializationFailed ||
+      !scope.isActive()
+    ) return
 
     setError('')
     setSuccess('')
@@ -107,7 +92,7 @@ export default function NotificationManagement() {
       return
     }
 
-    setSubmitting(true)
+    submittingRef.current = true
 
     try {
       const payload = {
@@ -120,13 +105,10 @@ export default function NotificationManagement() {
           : {}),
       }
 
-      const result = await api<CreateResponse>(
-        '/notifications/manage',
-        {
-          method: 'POST',
-          body: JSON.stringify(payload),
-        },
-      )
+      const result =
+        await mutations.create.mutateAsync(payload)
+
+      if (!mounted.current || !scope.isActive()) return
 
       setSuccess(
         `اعلان «${result.title}» با موفقیت برای ${formatNumber(result.recipient_count)} کاربر ثبت شد.`,
@@ -138,9 +120,11 @@ export default function NotificationManagement() {
       setSendToAll(true)
       setSelectedRoles([])
     } catch (cause) {
-      setError(getApiMessage(cause))
+      if (mounted.current && scope.isActive()) {
+        setError(getApiMessage(cause))
+      }
     } finally {
-      setSubmitting(false)
+      submittingRef.current = false
     }
   }
 
@@ -157,6 +141,10 @@ export default function NotificationManagement() {
         </p>
 
         {error && <ErrorMessage message={error} />}
+
+        {rolesQuery.isError && isSuperAdmin && (
+          <ErrorMessage message={getApiMessage(rolesQuery.error)} />
+        )}
 
         {success && (
           <p

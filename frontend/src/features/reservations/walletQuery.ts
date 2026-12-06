@@ -23,7 +23,7 @@ export const walletQuery = () =>
 
     retry: false,
 
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
     refetchOnReconnect: true,
 
     refetchInterval: 5 * 60 * 1000,
