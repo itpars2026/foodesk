@@ -35,7 +35,7 @@ function pageFromPath(path: string): Page {
   const normalized = normalizePath(path)
   if (normalized === '/history') return 'history'
   if (normalized === '/profile') return 'profile'
-  if (normalized === '/admin/groups') return 'groups'
+  if (normalized === '/management/groups') return 'groups'
   if (normalized === '/reports') return 'report'
   if (normalized === '/catalog' || normalized === '/menus') return 'catalog'
   return 'week'
@@ -48,7 +48,7 @@ function routeFor(page: Page): string {
     report: '/reports',
     catalog: '/catalog',
     profile: '/profile',
-    groups: '/admin/groups',
+    groups: '/management/groups',
   }[page]
 }
 
@@ -79,7 +79,7 @@ const ALLOWED_DESTINATIONS = new Set([
   '/catalog',
   '/menus',
   '/profile',
-  '/admin/groups',
+  '/management/groups',
 ])
 
 function validDestination(value: unknown): string | null {
@@ -333,7 +333,7 @@ export default function App() {
   }
 
   if (
-    pathname === '/admin/groups' &&
+    pathname === '/management/groups' &&
     !user.is_superuser
   ) {
     return <Navigate to="/reservations" replace />
@@ -383,7 +383,7 @@ export default function App() {
         <Route path="/reservations" element={<WeekPage />} />
         <Route path="/history" element={<HistoryPage />} />
         <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/admin/groups" element={<GroupsPage />} />
+        <Route path="/management/groups" element={<GroupsPage />} />
         <Route
           path="/reports"
           element={<ReportPage />}

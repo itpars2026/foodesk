@@ -157,7 +157,7 @@ def verify_browser(browser, name, viewport):
             "/reservations",
             "/history",
             "/profile",
-            "/admin/groups",
+            "/management/groups",
         ):
             response = page.goto(
                 BASE_URL + route,
