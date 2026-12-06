@@ -3,7 +3,7 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from pathlib import Path
 from typing import Any
 
-from food.menu_excel_import import MenuWorkbookValidationError, import_monthly_menu
+from food.excel.imports.menus import MenuWorkbookValidationError, import_monthly_menu
 
 
 class Command(BaseCommand):

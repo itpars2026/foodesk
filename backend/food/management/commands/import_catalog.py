@@ -3,7 +3,7 @@ from django.core.management.base import BaseCommand, CommandError, CommandParser
 from pathlib import Path
 from typing import Any
 
-from food.excel_import import WorkbookValidationError, import_catalog
+from food.excel.imports.catalog import WorkbookValidationError, import_catalog
 
 
 class Command(BaseCommand):
