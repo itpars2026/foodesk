@@ -26,10 +26,12 @@ class MigrationApprovalTests(unittest.TestCase):
         gate = source.split(START, 1)[1].split(END, 1)[0]
 
         scenarios = [
-            ("missing", None, False),
-            ("empty", "", False),
-            ("wrong_sha", OTHER_SHA, False),
-            ("correct_sha", TARGET_SHA, True),
+            ("missing", None, False, 1),
+            ("empty", "", False, 1),
+            ("wrong_sha", OTHER_SHA, False, 1),
+            ("correct_sha", TARGET_SHA, True, 1),
+            ("no_pending_missing", None, True, 0),
+            ("no_pending_wrong_sha", OTHER_SHA, True, 0),
         ]
 
         with tempfile.TemporaryDirectory() as directory:
@@ -42,9 +44,10 @@ class MigrationApprovalTests(unittest.TestCase):
                 + '\necho "MIGRATION_GATE_PASSED=YES"\n'
             )
 
-            for name, approval, allowed in scenarios:
+            for name, approval, allowed, pending in scenarios:
                 with self.subTest(scenario=name):
                     env = os.environ.copy()
+                    env["PENDING_COUNT"] = str(pending)
                     env.pop("STAGING_MIGRATIONS_APPROVED_SHA", None)
 
                     if approval is not None:
@@ -66,7 +69,9 @@ class MigrationApprovalTests(unittest.TestCase):
                     )
 
                     marker = (
-                        "STAGING_MIGRATION_APPROVAL=GRANTED"
+                        "STAGING_MIGRATION_APPROVAL=NOT_REQUIRED"
+                        if pending == 0
+                        else "STAGING_MIGRATION_APPROVAL=GRANTED"
                         if allowed
                         else "STAGING_MIGRATION_APPROVAL=DENIED"
                     )

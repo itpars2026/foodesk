@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: foodesk-staging-deploy
+  group: foodesk-release-deployment
   cancel-in-progress: false
 
 jobs:
@@ -211,7 +211,9 @@ jobs:
 
           [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
           [[ "$WORKFLOW_SHA" =~ ^[0-9a-f]{40}$ ]]
-          [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          if [[ -n "$APPROVED_SHA" ]]; then
+            [[ "$APPROVED_SHA" =~ ^[0-9a-f]{40}$ ]]
+          fi
           if [[ "$STAGING_DEPLOY_ENABLED" != "true" ]]; then
             echo "STAGING_DEPLOY_GATE=DISABLED"
             exit 1
@@ -219,10 +221,9 @@ jobs:
 
           echo "STAGING_DEPLOY_GATE=ENABLED"
 
-          test "$TARGET_SHA" = "$APPROVED_SHA"
           test -n "$VPS_USER"
 
-          echo "STAGING_MIGRATION_APPROVAL=VERIFIED"
+          echo "STAGING_MIGRATION_APPROVAL=DEFERRED_TO_RUNNER"
 
           ssh \
             -i "$HOME/.ssh/foodesk_staging" \
@@ -244,8 +245,6 @@ jobs:
 
           test "$(git rev-parse HEAD)" = "$WORKFLOW_SHA"
           test -z "$(git status --porcelain)"
-
-          test "$TARGET_SHA" = "$APPROVED_SHA"
 
           STAGING_MIGRATIONS_APPROVED_SHA="$APPROVED_SHA" \
             bash scripts/deploy-staging-run.sh "$TARGET_SHA"

@@ -15,7 +15,7 @@ IMAGE_BASE = "ghcr.io/itpars2026/foodesk"
 
 
 class StagingRunnerE2ETests(unittest.TestCase):
-    def execute(self, scenario):
+    def execute(self, scenario, *, pending=True):
         with tempfile.TemporaryDirectory(
             prefix="foodesk-staging-e2e-"
         ) as directory:
@@ -168,6 +168,12 @@ elif args[0] == "compose":
         if "migrator" not in args or "backend" in args:
             sys.exit("INVALID_MIGRATION_SERVICE")
 
+        if "shell" in args and "-c" in args:
+            print("PENDING_MIGRATIONS=" + os.environ.get(
+                "MOCK_PENDING_COUNT", "1"
+            ))
+            sys.exit(0)
+
         if "migrate" not in args:
             sys.exit("UNEXPECTED_RUN")
 
@@ -255,7 +261,10 @@ else:
                 "MOCK_STAGING": str(staging),
                 "OLD_SHA": OLD_SHA,
                 "NEW_SHA": NEW_SHA,
-                "STAGING_MIGRATIONS_APPROVED_SHA": NEW_SHA,
+                "STAGING_MIGRATIONS_APPROVED_SHA": (
+                    NEW_SHA if pending else ""
+                ),
+                "MOCK_PENDING_COUNT": "1" if pending else "0",
             })
 
             result = subprocess.run(
@@ -273,9 +282,24 @@ else:
             calls = docker_log.read_text()
 
             self.assertIn("STAGING_BACKUP_VERIFIED=YES", output)
-            self.assertIn("MOCK_MIGRATION_APPLIED", output)
             self.assertIn("migrator manage.py migrate --plan", calls)
-            self.assertIn("migrator manage.py migrate --noinput", calls)
+
+            if pending:
+                self.assertIn("MOCK_MIGRATION_APPLIED", output)
+                self.assertIn(
+                    "migrator manage.py migrate --noinput", calls
+                )
+            else:
+                self.assertIn(
+                    "STAGING_MIGRATION_APPROVAL=NOT_REQUIRED", output
+                )
+                self.assertIn(
+                    "STAGING_MIGRATIONS=SKIPPED_NO_PENDING", output
+                )
+                self.assertNotIn("MOCK_MIGRATION_APPLIED", output)
+                self.assertNotIn(
+                    "migrator manage.py migrate --noinput", calls
+                )
             self.assertNotIn("backend manage.py migrate", calls)
 
             backup_files = list((staging / "backups").iterdir())
@@ -357,6 +381,9 @@ else:
 
     def test_successful_deployment(self):
         self.execute("success")
+
+    def test_deployment_without_pending_migrations_or_approval(self):
+        self.execute("success", pending=False)
 
     def test_failed_deployment_rolls_back(self):
         self.execute("deploy_failure")

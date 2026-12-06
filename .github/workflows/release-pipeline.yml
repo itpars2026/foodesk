@@ -1,0 +1,689 @@
+name: Automated Release Pipeline
+
+on:
+  workflow_run:
+    workflows:
+      - Food Reservation CI/CD
+    types:
+      - completed
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: foodesk-release-deployment
+  cancel-in-progress: false
+
+jobs:
+  staging:
+    name: Prepare and deploy Staging
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_branch == 'main' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.head_sha == github.sha &&
+      vars.ENABLE_AUTOMATED_RELEASE_PIPELINE == 'true'
+
+    runs-on: ubuntu-latest
+    environment: staging-automated
+    timeout-minutes: 30
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Verify Staging Tailscale credentials
+        shell: bash
+        env:
+          CLIENT_ID: ${{ secrets.TS_DEPLOY_CLIENT_ID }}
+          AUDIENCE: ${{ secrets.TS_DEPLOY_AUDIENCE }}
+          EXPECTED_CLIENT: ${{ vars.TS_EXPECTED_CLIENT_SHA256 }}
+          EXPECTED_AUDIENCE: ${{ vars.TS_EXPECTED_AUDIENCE_SHA256 }}
+        run: |
+          set -euo pipefail
+
+          test -n "$CLIENT_ID"
+          test -n "$AUDIENCE"
+          test -n "$EXPECTED_CLIENT"
+          test -n "$EXPECTED_AUDIENCE"
+
+          CLIENT_HASH="$(printf '%s' "$CLIENT_ID" | sha256sum | cut -d' ' -f1)"
+          AUDIENCE_HASH="$(printf '%s' "$AUDIENCE" | sha256sum | cut -d' ' -f1)"
+
+          if [[ "$CLIENT_HASH" == "$EXPECTED_CLIENT" ]]; then
+            echo "CLIENT_ID=MATCH"
+          else
+            echo "CLIENT_ID=MISMATCH"
+            exit 1
+          fi
+
+          if [[ "$AUDIENCE_HASH" == "$EXPECTED_AUDIENCE" ]]; then
+            echo "AUDIENCE=MATCH"
+          else
+            echo "AUDIENCE=MISMATCH"
+            exit 1
+          fi
+
+          if [[ "$AUDIENCE" != "api.tailscale.com/$CLIENT_ID" ]]; then
+            echo "AUDIENCE_FORMAT=MISMATCH"
+            exit 1
+          fi
+
+          echo "TAILSCALE_SECRETS_VERIFIED=YES"
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_DEPLOY_CLIENT_ID }}
+          audience: ${{ secrets.TS_DEPLOY_AUDIENCE }}
+          tags: tag:foodesk-ci
+          ping: 100.124.173.20
+
+      - name: Prepare Staging SSH credentials
+        shell: bash
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST_PUBLIC_KEY: ${{ secrets.VPS_HOST_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          test -n "$VPS_SSH_KEY"
+          test -n "$VPS_HOST_PUBLIC_KEY"
+
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+
+          printf '%s\n' "$VPS_SSH_KEY" \
+            > "$HOME/.ssh/foodesk_staging"
+
+          chmod 600 "$HOME/.ssh/foodesk_staging"
+
+          case "$VPS_HOST_PUBLIC_KEY" in
+            ssh-ed25519\ *) ;;
+            *) echo "Invalid SSH host key"; exit 1 ;;
+          esac
+
+          printf '100.124.173.20 %s\n' \
+            "$VPS_HOST_PUBLIC_KEY" \
+            > "$HOME/.ssh/known_hosts"
+
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Prepare verified release and deploy Staging
+        shell: bash
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -Eeuo pipefail
+
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test -n "$VPS_USER"
+
+          APPROVED_SHA="$TARGET_SHA"
+
+          ssh \
+            -i "$HOME/.ssh/foodesk_staging" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=10 \
+            -o ServerAliveCountMax=3 \
+            "$VPS_USER@100.124.173.20" \
+            bash -se -- "$TARGET_SHA" "$APPROVED_SHA" <<'REMOTE'
+          set -Eeuo pipefail
+
+          SHA="$1"
+          APPROVED_SHA="$2"
+
+          cd /opt/food
+
+          export HTTP_PROXY=http://127.0.0.1:10809
+          export HTTPS_PROXY="$HTTP_PROXY"
+          export http_proxy="$HTTP_PROXY"
+          export https_proxy="$HTTPS_PROXY"
+          export NO_PROXY=localhost,127.0.0.1
+          export no_proxy="$NO_PROXY"
+          export GIT_TERMINAL_PROMPT=0
+
+          test "$(git branch --show-current)" = main
+          test -z "$(git status --porcelain)"
+
+          echo "=== VERIFY AUTOMATION GATE ==="
+
+          test "$(gh api \
+            repos/itpars2026/foodesk/actions/variables/ENABLE_AUTOMATED_RELEASE_PIPELINE \
+            --jq '.value')" = true
+
+          echo "=== BOOTSTRAP RELEASE PIPELINE ==="
+
+          git \
+            -c http.proxy=http://127.0.0.1:10809 \
+            -c credential.helper='!gh auth git-credential' \
+            fetch origin main
+
+          test "$(git rev-parse FETCH_HEAD)" = "$SHA"
+
+          git merge-base --is-ancestor HEAD "$SHA"
+
+          python3 scripts/release/verify-ci.py "$SHA"
+
+          git merge --ff-only "$SHA"
+
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test -z "$(git status --porcelain)"
+
+          echo "=== PREPARE RELEASE ==="
+
+          bash scripts/release/prepare-pipeline.sh "$SHA"
+
+          echo "=== STAGING PREFLIGHT ==="
+
+          bash scripts/deploy-staging.sh "$SHA" check
+
+          echo "=== DEPLOY STAGING ==="
+
+          STAGING_MIGRATIONS_APPROVED_SHA="$APPROVED_SHA" \
+            bash scripts/deploy-staging-run.sh "$SHA"
+
+          echo "=== VERIFY STAGING ==="
+
+          bash scripts/release/verify-deployed.sh staging "$SHA"
+
+          echo "AUTOMATED_STAGING_DEPLOY=SUCCESS"
+          REMOTE
+
+
+      - name: Checkout verified release tests
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          persist-credentials: false
+
+      - name: Install browser test dependencies
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+
+          python3 -m venv "$RUNNER_TEMP/foodesk-browser"
+
+          "$RUNNER_TEMP/foodesk-browser/bin/pip" \
+            install "playwright==1.51.0"
+
+          "$RUNNER_TEMP/foodesk-browser/bin/python" \
+            -m playwright install --with-deps chromium
+
+      - name: Run deployed Staging browser smoke tests
+        shell: bash
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+          STAGING_BASE_URL: http://127.0.0.1:18080
+        run: |
+          set -Eeuo pipefail
+
+          test -n "$VPS_USER"
+
+          ssh -NT \
+            -i "$HOME/.ssh/foodesk_staging" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=10 \
+            -o ServerAliveCountMax=3 \
+            -o ExitOnForwardFailure=yes \
+            -L 127.0.0.1:18080:127.0.0.1:18080 \
+            "$VPS_USER@100.124.173.20" &
+
+          TUNNEL_PID=$!
+
+          trap 'kill "$TUNNEL_PID" 2>/dev/null || true' EXIT
+
+          READY=false
+
+          for ((attempt=1; attempt<=30; attempt++)); do
+            kill -0 "$TUNNEL_PID"
+
+            if curl --noproxy '*' \
+              -fsS --max-time 3 \
+              "$STAGING_BASE_URL/api/v1/health" \
+              > /dev/null 2>&1
+            then
+              READY=true
+              break
+            fi
+
+            sleep 1
+          done
+
+          test "$READY" = true
+
+          "$RUNNER_TEMP/foodesk-browser/bin/python" \
+            scripts/browser/staging-smoke.py
+
+          echo "BROWSER_RELEASE_GATE=PASSED"
+
+  production_preflight:
+    name: Production migration preflight
+    needs: staging
+    runs-on: ubuntu-latest
+    environment: production-preflight
+    timeout-minutes: 20
+
+    permissions:
+      contents: read
+      id-token: write
+
+    outputs:
+      pending_count: ${{ steps.plan.outputs.pending_count }}
+
+    steps:
+      - name: Verify Production Tailscale credentials
+        shell: bash
+        env:
+          CLIENT_ID: ${{ secrets.TS_DEPLOY_CLIENT_ID }}
+          AUDIENCE: ${{ secrets.TS_DEPLOY_AUDIENCE }}
+          EXPECTED_CLIENT: ${{ vars.TS_EXPECTED_CLIENT_SHA256 }}
+          EXPECTED_AUDIENCE: ${{ vars.TS_EXPECTED_AUDIENCE_SHA256 }}
+        run: |
+          set -euo pipefail
+
+          test -n "$CLIENT_ID"
+          test -n "$AUDIENCE"
+          test -n "$EXPECTED_CLIENT"
+          test -n "$EXPECTED_AUDIENCE"
+
+          CLIENT_HASH="$(printf '%s' "$CLIENT_ID" | sha256sum | cut -d' ' -f1)"
+          AUDIENCE_HASH="$(printf '%s' "$AUDIENCE" | sha256sum | cut -d' ' -f1)"
+
+          if [[ "$CLIENT_HASH" == "$EXPECTED_CLIENT" ]]; then
+            echo "CLIENT_ID=MATCH"
+          else
+            echo "CLIENT_ID=MISMATCH"
+            exit 1
+          fi
+
+          if [[ "$AUDIENCE_HASH" == "$EXPECTED_AUDIENCE" ]]; then
+            echo "AUDIENCE=MATCH"
+          else
+            echo "AUDIENCE=MISMATCH"
+            exit 1
+          fi
+
+          if [[ "$AUDIENCE" != "api.tailscale.com/$CLIENT_ID" ]]; then
+            echo "AUDIENCE_FORMAT=MISMATCH"
+            exit 1
+          fi
+
+          echo "TAILSCALE_SECRETS_VERIFIED=YES"
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_DEPLOY_CLIENT_ID }}
+          audience: ${{ secrets.TS_DEPLOY_AUDIENCE }}
+          tags: tag:foodesk-ci
+          ping: 100.124.173.20
+
+      - name: Prepare pinned SSH credentials
+        shell: bash
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST_PUBLIC_KEY: ${{ secrets.VPS_HOST_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          test -n "$VPS_SSH_KEY"
+          test -n "$VPS_HOST_PUBLIC_KEY"
+
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/foodesk_key"
+          chmod 600 "$HOME/.ssh/foodesk_key"
+
+          case "$VPS_HOST_PUBLIC_KEY" in
+            ssh-ed25519\ *) ;;
+            *) echo "Invalid pinned host key"; exit 1 ;;
+          esac
+
+          printf '100.124.173.20 %s\n' \
+            "$VPS_HOST_PUBLIC_KEY" > "$HOME/.ssh/known_hosts"
+
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Detect pending production migrations
+        id: plan
+        shell: bash
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -Eeuo pipefail
+
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test -n "$VPS_USER"
+
+          ssh \
+            -i "$HOME/.ssh/foodesk_key" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=10 \
+            -o ServerAliveCountMax=3 \
+            "$VPS_USER@100.124.173.20" \
+            bash -se -- "$TARGET_SHA" <<'REMOTE' | tee "$RUNNER_TEMP/production-plan.log"
+          set -Eeuo pipefail
+
+          SHA="$1"
+          cd /opt/food
+
+          export HTTP_PROXY=http://127.0.0.1:10809
+          export HTTPS_PROXY="$HTTP_PROXY"
+          export NO_PROXY=localhost,127.0.0.1
+          export no_proxy="$NO_PROXY"
+
+          test "$(git branch --show-current)" = main
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test -z "$(git status --porcelain)"
+
+          bash scripts/release/verify-deployed.sh staging "$SHA"
+
+          bash scripts/release/load-release.sh "$SHA" check
+
+          DEPLOY_PREFLIGHT=1 \
+          DEPLOY_DRY_RUN=1 \
+          IMAGE_SOURCE=registry \
+          ALLOW_PRODUCTION_DEPLOY=false \
+            bash scripts/deploy-ghcr.sh "$SHA"
+
+          REMOTE
+
+          grep -qx 'PRODUCTION_PREFLIGHT=SUCCESS' \
+            "$RUNNER_TEMP/production-plan.log"
+
+          COUNT="$(sed -n \
+            's/^PRODUCTION_PENDING_COUNT=//p' \
+            "$RUNNER_TEMP/production-plan.log")"
+
+          [[ "$COUNT" =~ ^(0|[1-9][0-9]*)$ ]]
+
+          echo "pending_count=$COUNT" >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Production migration plan"
+            echo "- Release: $TARGET_SHA"
+            echo "- Pending migrations: $COUNT"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  migration_approval:
+    name: Approve production migrations
+    needs: production_preflight
+    if: >-
+      vars.ENABLE_AUTOMATED_RELEASE_PIPELINE == 'true' &&
+      vars.ENABLE_AUTOMATED_PRODUCTION == 'true' &&
+      needs.production_preflight.result == 'success' &&
+      needs.production_preflight.outputs.pending_count != '0'
+    runs-on: ubuntu-latest
+    environment: production-migrations
+    timeout-minutes: 5
+
+    permissions:
+      contents: read
+
+    outputs:
+      approved_sha: ${{ steps.approve.outputs.sha }}
+
+    steps:
+      - name: Record approved release SHA
+        id: approve
+        shell: bash
+        env:
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          set -Eeuo pipefail
+
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          echo "sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
+
+  production:
+    name: Automated Production Deployment
+    needs:
+      - staging
+      - production_preflight
+      - migration_approval
+
+    if: >-
+      always() &&
+      !cancelled() &&
+      vars.ENABLE_AUTOMATED_RELEASE_PIPELINE == 'true' &&
+      vars.ENABLE_AUTOMATED_PRODUCTION == 'true' &&
+      needs.staging.result == 'success' &&
+      needs.production_preflight.result == 'success' &&
+      (
+        (
+          needs.production_preflight.outputs.pending_count == '0' &&
+          needs.migration_approval.result == 'skipped'
+        ) ||
+        (
+          needs.production_preflight.outputs.pending_count != '0' &&
+          needs.migration_approval.result == 'success' &&
+          needs.migration_approval.outputs.approved_sha == github.event.workflow_run.head_sha
+        )
+      )
+
+    runs-on: ubuntu-latest
+    environment: production-automatic
+    timeout-minutes: 40
+
+    permissions:
+      contents: read
+      id-token: write
+
+    steps:
+      - name: Verify Production Tailscale credentials
+        shell: bash
+        env:
+          CLIENT_ID: ${{ secrets.TS_DEPLOY_CLIENT_ID }}
+          AUDIENCE: ${{ secrets.TS_DEPLOY_AUDIENCE }}
+          EXPECTED_CLIENT: ${{ vars.TS_EXPECTED_CLIENT_SHA256 }}
+          EXPECTED_AUDIENCE: ${{ vars.TS_EXPECTED_AUDIENCE_SHA256 }}
+        run: |
+          set -euo pipefail
+
+          test -n "$CLIENT_ID"
+          test -n "$AUDIENCE"
+          test -n "$EXPECTED_CLIENT"
+          test -n "$EXPECTED_AUDIENCE"
+
+          CLIENT_HASH="$(printf '%s' "$CLIENT_ID" | sha256sum | cut -d' ' -f1)"
+          AUDIENCE_HASH="$(printf '%s' "$AUDIENCE" | sha256sum | cut -d' ' -f1)"
+
+          if [[ "$CLIENT_HASH" == "$EXPECTED_CLIENT" ]]; then
+            echo "CLIENT_ID=MATCH"
+          else
+            echo "CLIENT_ID=MISMATCH"
+            exit 1
+          fi
+
+          if [[ "$AUDIENCE_HASH" == "$EXPECTED_AUDIENCE" ]]; then
+            echo "AUDIENCE=MATCH"
+          else
+            echo "AUDIENCE=MISMATCH"
+            exit 1
+          fi
+
+          if [[ "$AUDIENCE" != "api.tailscale.com/$CLIENT_ID" ]]; then
+            echo "AUDIENCE_FORMAT=MISMATCH"
+            exit 1
+          fi
+
+          echo "TAILSCALE_SECRETS_VERIFIED=YES"
+
+      - name: Connect to Tailscale
+        uses: tailscale/github-action@v4
+        with:
+          oauth-client-id: ${{ secrets.TS_DEPLOY_CLIENT_ID }}
+          audience: ${{ secrets.TS_DEPLOY_AUDIENCE }}
+          tags: tag:foodesk-ci
+          ping: 100.124.173.20
+
+      - name: Prepare pinned SSH credentials
+        shell: bash
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST_PUBLIC_KEY: ${{ secrets.VPS_HOST_PUBLIC_KEY }}
+        run: |
+          set -euo pipefail
+          umask 077
+
+          test -n "$VPS_SSH_KEY"
+          test -n "$VPS_HOST_PUBLIC_KEY"
+
+          mkdir -p "$HOME/.ssh"
+          chmod 700 "$HOME/.ssh"
+
+          printf '%s\n' "$VPS_SSH_KEY" > "$HOME/.ssh/foodesk_key"
+          chmod 600 "$HOME/.ssh/foodesk_key"
+
+          case "$VPS_HOST_PUBLIC_KEY" in
+            ssh-ed25519\ *) ;;
+            *) echo "Invalid pinned host key"; exit 1 ;;
+          esac
+
+          printf '100.124.173.20 %s\n' \
+            "$VPS_HOST_PUBLIC_KEY" > "$HOME/.ssh/known_hosts"
+
+          chmod 600 "$HOME/.ssh/known_hosts"
+
+      - name: Deploy verified and authorized release
+        shell: bash
+        env:
+          VPS_USER: ${{ secrets.VPS_USER }}
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
+          APPROVED_SHA: ${{ needs.migration_approval.outputs.approved_sha }}
+        run: |
+          set -Eeuo pipefail
+
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+          test -n "$VPS_USER"
+
+          APPROVED_SHA="${APPROVED_SHA:-none}"
+
+          if [[ "$APPROVED_SHA" != none ]]; then
+            test "$APPROVED_SHA" = "$TARGET_SHA"
+          fi
+
+          ssh \
+            -i "$HOME/.ssh/foodesk_key" \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes \
+            -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+            -o ConnectTimeout=15 \
+            -o ServerAliveInterval=10 \
+            -o ServerAliveCountMax=3 \
+            "$VPS_USER@100.124.173.20" \
+            bash -se -- "$TARGET_SHA" "$APPROVED_SHA" <<'REMOTE'
+          set -Eeuo pipefail
+
+          SHA="$1"
+          APPROVED_SHA="$2"
+
+          cd /opt/food
+
+          export HTTP_PROXY=http://127.0.0.1:10809
+          export HTTPS_PROXY="$HTTP_PROXY"
+          export http_proxy="$HTTP_PROXY"
+          export https_proxy="$HTTPS_PROXY"
+          export NO_PROXY=localhost,127.0.0.1
+          export no_proxy="$NO_PROXY"
+          export GIT_TERMINAL_PROMPT=0
+
+          test "$(git branch --show-current)" = main
+          test "$(git rev-parse HEAD)" = "$SHA"
+          test -z "$(git status --porcelain)"
+
+          echo "=== VERIFY AUTOMATION GATES ==="
+
+          REPO=itpars2026/foodesk
+
+          for variable in \
+            ENABLE_AUTOMATED_RELEASE_PIPELINE \
+            ENABLE_AUTOMATED_PRODUCTION
+          do
+            test "$(gh api \
+              "repos/$REPO/actions/variables/$variable" \
+              --jq '.value')" = true
+          done
+
+          echo "=== VERIFY CURRENT REMOTE MAIN ==="
+
+          git \
+            -c http.proxy=http://127.0.0.1:10809 \
+            -c credential.helper='!gh auth git-credential' \
+            fetch origin main
+
+          test "$(git rev-parse FETCH_HEAD)" = "$SHA"
+
+          echo "=== VERIFY RELEASE AUTHORIZATION ==="
+
+          python3 scripts/release/verify-ci.py "$SHA"
+
+          bash scripts/release/load-release.sh "$SHA" check
+
+          echo "=== VERIFY STAGING RELEASE ==="
+
+          bash scripts/release/verify-deployed.sh staging "$SHA"
+
+
+          if [[ "$APPROVED_SHA" != none ]]; then
+            echo "=== VERIFY MIGRATION APPROVAL PROTECTION ==="
+
+            gh api \
+              "repos/$REPO/environments/production-migrations" |
+              jq -e '
+                [
+                  .protection_rules[]? |
+                  select(.type == "required_reviewers")
+                ] |
+                length == 1 and
+                any(.[].reviewers[];
+                    .reviewer.id == 356644065)
+              ' > /dev/null
+
+            gh api \
+              "repos/$REPO/environments/production-migrations/deployment-branch-policies" |
+              jq -e '
+                .total_count == 1 and
+                .branch_policies[0].name == "main" and
+                .branch_policies[0].type == "branch"
+              ' > /dev/null
+
+            echo "MIGRATION_APPROVAL_PROTECTION=VERIFIED"
+          fi
+
+          echo "=== DEPLOY PRODUCTION ==="
+
+          PRODUCTION_BOOTSTRAP_APPROVED_SHA=none \
+          PRODUCTION_MIGRATIONS_APPROVED_SHA="$APPROVED_SHA" \
+          ALLOW_PRODUCTION_DEPLOY=true \
+          IMAGE_SOURCE=registry \
+          DEPLOY_PREFLIGHT=0 \
+          DEPLOY_DRY_RUN=0 \
+            bash scripts/deploy-ghcr.sh "$SHA"
+
+          echo "=== VERIFY PRODUCTION RELEASE ==="
+
+          bash scripts/release/verify-deployed.sh production "$SHA"
+
+          echo "AUTOMATED_PRODUCTION_DEPLOY=SUCCESS"
+          REMOTE
