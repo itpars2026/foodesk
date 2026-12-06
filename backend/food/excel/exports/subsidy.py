@@ -1,0 +1,156 @@
+from django.utils import timezone
+
+from collections import defaultdict
+
+import jdatetime
+
+from core.models import MonthlySubsidyPreference, Profile
+from core.subsidy import jalali_month_bounds, subsidy_deadline
+from food.excel.exports.daily_helpers import excel_personnel_number, format_sheet, key_sort
+from food.models import Reservation
+
+
+def month_index(year, month):
+    return year * 12 + month - 1
+
+
+def _latest_locked_month():
+    now = timezone.localtime(
+        timezone.now(),
+        timezone.get_default_timezone(),
+    )
+    today = jdatetime.date.fromgregorian(date=now.date())
+
+    latest_year, latest_month = today.year, today.month
+    if now < subsidy_deadline(latest_year, latest_month):
+        if latest_month == 1:
+            latest_year, latest_month = latest_year - 1, 12
+        else:
+            latest_month -= 1
+    return latest_year, latest_month
+
+
+def _employees():
+    employees = list(
+        Profile.objects.filter(
+            user__is_active=True,
+            user__is_superuser=False,
+        ).values_list('pk', 'personnel_number', 'user_id')
+    )
+    employees.sort(key=lambda row: key_sort(row[1]))
+
+    profile_ids = [profile_id for profile_id, _, _ in employees]
+    user_ids = [user_id for _, _, user_id in employees]
+    return employees, profile_ids, user_ids
+
+
+def _preferences(profile_ids, latest_year, latest_index):
+    preferences = {}
+    historical_months = set()
+
+    for profile_id, year, month, enabled in (
+        MonthlySubsidyPreference.objects.filter(
+            profile_id__in=profile_ids,
+            jalali_year__lte=latest_year,
+        )
+        .values_list(
+            'profile_id',
+            'jalali_year',
+            'jalali_month',
+            'receive_subsidy',
+        )
+        .iterator()
+    ):
+        index = month_index(year, month)
+        if index <= latest_index:
+            preferences[(profile_id, year, month)] = enabled
+            historical_months.add(index)
+    return preferences, historical_months
+
+
+def _ordered_users(user_ids, latest_day, historical_months):
+    ordered_users_by_month = defaultdict(set)
+
+    reservation_rows = (
+        Reservation.objects.filter(
+            user_id__in=user_ids,
+            status=Reservation.Status.RESERVED,
+            menu__date__lte=latest_day,
+            items__is_current=True,
+            items__is_cancelled=False,
+        )
+        .values_list('user_id', 'menu__date')
+        .distinct()
+    )
+
+    for user_id, service_date in reservation_rows.iterator():
+        jalali_date = jdatetime.date.fromgregorian(
+            date=service_date,
+        )
+        year, month = jalali_date.year, jalali_date.month
+        index = month_index(year, month)
+
+        historical_months.add(index)
+        ordered_users_by_month[(year, month)].add(user_id)
+    return ordered_users_by_month
+
+
+def _write_rows(subsidy_sheet, latest_index, employees, data):
+    preferences, historical_months, ordered_users_by_month = data
+    if historical_months:
+        first_index = min(historical_months)
+
+        for index in range(latest_index, first_index - 1, -1):
+            year, month_zero = divmod(index, 12)
+            month = month_zero + 1
+
+            ordered_user_ids = ordered_users_by_month.get((year, month), set())
+
+            for profile_id, personnel, user_id in employees:
+                if user_id not in ordered_user_ids:
+                    status = 'بدون سفارش'
+                elif preferences.get((profile_id, year, month), True):
+                    status = 'دریافت یارانه'
+                else:
+                    status = 'پرداخت آزاد'
+
+                subsidy_sheet.append(
+                    [
+                        excel_personnel_number(personnel),
+                        f'{year:04d}/{month:02d}',
+                        status,
+                    ]
+                )
+
+
+def write_subsidy_sheet(workbook):
+    subsidy_sheet = workbook.create_sheet('وضعیت سوبسید')
+    # Subsidy sheet: all historical Jalali months through the latest
+    # locked month, including months without reservations.
+    subsidy_sheet.append(
+        [
+            'کد پرسنلی',
+            'ماه شمسی',
+            'وضعیت سوبسید',
+        ]
+    )
+
+    latest_year, latest_month = _latest_locked_month()
+
+    latest_index = month_index(latest_year, latest_month)
+    _, latest_day = jalali_month_bounds(latest_year, latest_month)
+
+    employees, profile_ids, user_ids = _employees()
+
+    preferences, historical_months = _preferences(profile_ids, latest_year, latest_index)
+
+    ordered_users_by_month = _ordered_users(user_ids, latest_day, historical_months)
+
+    _write_rows(
+        subsidy_sheet,
+        latest_index,
+        employees,
+        (preferences, historical_months, ordered_users_by_month),
+    )
+
+    format_sheet(subsidy_sheet, text_columns=(2,))

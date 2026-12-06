@@ -13,7 +13,7 @@ from typing import ClassVar
 from core.permissions import (
     HasChangedInitialPassword,
 )
-from food.history_excel import export_full_history
+from food.excel.exports.history import export_full_history
 from food.models import Reservation
 from food.selectors.holidays import weekly_holidays
 from food.selectors.menus import weekly_menus

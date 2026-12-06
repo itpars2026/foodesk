@@ -12,7 +12,7 @@ from core.permissions import (
     HasChangedInitialPassword,
     IsHRFoodViewerOrSuperAdmin,
 )
-from food.daily_excel import export_daily_excel
+from food.excel.exports.daily import export_daily_excel
 from food.models import Menu
 from food.selectors.reports import (
     building_report_data,
