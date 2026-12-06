@@ -1,5 +1,6 @@
+import { renderWithQueryClient } from '../../test/queryClient'
 import { describe, expect, it } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 
@@ -43,7 +44,7 @@ describe('HolidayManagement', () => {
       }),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
     await screen.findByText('تعطیلی سازمانی ثبت نشده است.')
 
@@ -92,7 +93,7 @@ describe('HolidayManagement', () => {
       }),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
     await screen.findByText('تعطیلی سازمانی ثبت نشده است.')
 
@@ -151,7 +152,7 @@ describe('HolidayManagement', () => {
       }),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
     await screen.findByText('تعطیلی سازمانی ثبت نشده است.')
 
@@ -201,7 +202,7 @@ describe('HolidayManagement', () => {
       ),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
 
     const user = userEvent.setup()
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
@@ -235,7 +236,7 @@ describe('HolidayManagement', () => {
       ),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
 
     const user = userEvent.setup()
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
@@ -302,7 +303,7 @@ describe('HolidayManagement', () => {
       }),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
     await initialRequestStarted
 
@@ -348,7 +349,7 @@ describe('HolidayManagement', () => {
       }),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
     await screen.findByText('تعطیلی سازمانی ثبت نشده است.')
 
@@ -442,7 +443,7 @@ describe('HolidayManagement', () => {
       }),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
     await screen.findByText('تعطیلی قابل لغو')
 
@@ -509,7 +510,7 @@ describe('HolidayManagement', () => {
       ),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
     await userEvent.setup().click(
       screen.getByText('مدیریت تعطیلی‌های سازمانی'),
     )
@@ -589,7 +590,7 @@ describe('HolidayManagement', () => {
       }),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
 
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
 
@@ -681,7 +682,7 @@ describe('HolidayManagement', () => {
       }),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
 
     await screen.findByText('Holiday record 1')
@@ -767,7 +768,7 @@ describe('HolidayManagement', () => {
       }),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
 
     await screen.findByText('تعطیلی سازمانی ثبت نشده است.')
@@ -830,7 +831,7 @@ describe('HolidayManagement', () => {
       }),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
 
     await screen.findByText('Page recovery record 1')
@@ -923,7 +924,7 @@ describe('HolidayManagement', () => {
       }),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
     await screen.findByText('Cancellation record 1')
 
@@ -998,7 +999,7 @@ describe('HolidayManagement', () => {
       }),
     )
 
-    render(<HolidayManagement />)
+    renderWithQueryClient(<HolidayManagement />)
     await user.click(screen.getByText('مدیریت تعطیلی‌های سازمانی'))
     await screen.findByText('Refresh record 1')
 

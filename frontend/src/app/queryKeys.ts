@@ -17,6 +17,39 @@ export const queryKeys = {
     history: ['private', 'reservations', 'history'] as const,
   },
 
+  notifications: {
+    all: ['private', 'notifications'] as const,
+
+    inbox: ['private', 'notifications', 'inbox'] as const,
+
+    list: ['private', 'notifications', 'inbox', 'list'] as const,
+
+    unread: ['private', 'notifications', 'inbox', 'unread'] as const,
+
+    management: ['private', 'notifications', 'management'] as const,
+
+    roles: ['private', 'notifications', 'management', 'roles'] as const,
+  },
+
+  holidays: {
+    all: ['private', 'holidays'] as const,
+
+    lists: ['private', 'holidays', 'list'] as const,
+
+    list: (status: 'all' | 'active' | 'cancelled', page: number) =>
+      ['private', 'holidays', 'list', status, page] as const,
+
+    previews: ['private', 'holidays', 'preview'] as const,
+
+    preview: (date: string) =>
+      ['private', 'holidays', 'preview', date] as const,
+
+    cancelPreviews: ['private', 'holidays', 'cancel-preview'] as const,
+
+    cancelPreview: (id: number) =>
+      ['private', 'holidays', 'cancel-preview', id] as const,
+  },
+
   catalog: {
     all: ['private', 'catalog'] as const,
     sides: ['private', 'catalog', 'sides'] as const,

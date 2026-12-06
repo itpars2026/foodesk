@@ -16,6 +16,46 @@ export function useWalletSummary(page: Page) {
 
   const query = useQuery(walletQuery())
 
+  useEffect(() => {
+    function refreshWallet() {
+      void queryClient.refetchQueries(
+        {
+          queryKey: queryKeys.reservations.wallet,
+          exact: true,
+          type: 'active',
+        },
+        {
+          cancelRefetch: false,
+        },
+      )
+    }
+
+    function refreshWhenVisible() {
+      if (document.visibilityState === 'visible') {
+        refreshWallet()
+      }
+    }
+
+    window.addEventListener('focus', refreshWallet)
+
+    document.addEventListener(
+      'visibilitychange',
+      refreshWhenVisible,
+    )
+
+    return () => {
+      window.removeEventListener(
+        'focus',
+        refreshWallet,
+      )
+
+      document.removeEventListener(
+        'visibilitychange',
+        refreshWhenVisible,
+      )
+    }
+  }, [queryClient])
+
   const previousPage = useRef(page)
 
   useEffect(() => {

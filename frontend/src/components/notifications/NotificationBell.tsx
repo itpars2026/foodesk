@@ -10,11 +10,16 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 
 import {
-  getNotifications,
-  getNotificationUnreadCount,
-  markAllNotificationsRead,
-  markNotificationRead,
-} from '../../api/endpoints'
+  useIsMutating,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query'
+
+import { queryKeys } from '../../app/queryKeys'
+import { invalidateFresh } from '../../app/queryInvalidation'
+import { useSessionMutationScope } from '../../app/sessionMutationScope'
+import { notificationQueries } from '../../features/notifications/queries'
+import { useNotificationMutations } from '../../features/notifications/mutations'
 import type { NotificationItem } from '../../api/types'
 
 function notificationIcon(type: NotificationItem['notification_type']) {
@@ -23,15 +28,12 @@ function notificationIcon(type: NotificationItem['notification_type']) {
   return Info
 }
 
-type NotificationBellProps = {
-  unreadCount: number
-  onUnreadCountChange: (count: number) => void
-}
+export default function NotificationBell() {
+  const queryClient = useQueryClient()
+  const scope = useSessionMutationScope()
+  const mutations = useNotificationMutations()
+  const mounted = useRef(false)
 
-export default function NotificationBell({
-  unreadCount,
-  onUnreadCountChange,
-}: NotificationBellProps) {
   const containerRef = useRef<HTMLDivElement>(null)
   const bellButtonRef = useRef<HTMLButtonElement>(null)
   const panelRef = useRef<HTMLElement>(null)
@@ -40,18 +42,45 @@ export default function NotificationBell({
     left: 12,
     width: 350,
   })
-  const requestVersion = useRef(0)
   const mutationInProgress = useRef(false)
   const [open, setOpen] = useState(false)
-  const [items, setItems] = useState<NotificationItem[]>([])
-  const [loading, setLoading] = useState(false)
-  const [busyId, setBusyId] = useState<number | null>(null)
-  const [readingAll, setReadingAll] = useState(false)
-  const [error, setError] = useState('')
+  const [mutationError, setMutationError] = useState('')
+
+  const listQuery = useQuery({
+    ...notificationQueries.list(),
+    enabled: open,
+    subscribed: open,
+  })
+
+  const unreadQuery = useQuery(
+    notificationQueries.unread(),
+  )
+
+  const unreadCount =
+    unreadQuery.data?.unread_count ?? 0
+
+  const items = listQuery.data?.results ?? []
+
+  const inboxMutating = useIsMutating({
+    mutationKey: queryKeys.notifications.inbox,
+  }) > 0
+
+  const loading =
+    listQuery.isPending || listQuery.isFetching
+
+  const error = mutationError || (
+    listQuery.isError
+      ? 'دریافت اعلان‌ها انجام نشد. دوباره تلاش کنید.'
+      : unreadQuery.isError
+        ? 'دریافت تعداد اعلان‌های خوانده‌نشده انجام نشد.'
+        : ''
+  )
 
   useEffect(() => {
+    mounted.current = true
+
     return () => {
-      requestVersion.current += 1
+      mounted.current = false
     }
   }, [])
 
@@ -109,32 +138,27 @@ export default function NotificationBell({
   }, [open])
 
   async function refreshNotifications() {
-    if (mutationInProgress.current) return
+    if (
+      mutationInProgress.current ||
+      queryClient.isMutating({
+        mutationKey: queryKeys.notifications.inbox,
+      }) > 0
+    ) return
 
-    const version = ++requestVersion.current
+    setMutationError('')
 
-    setLoading(true)
-    setError('')
-
-    try {
-      const [list, count] = await Promise.all([
-        getNotifications(),
-        getNotificationUnreadCount(),
-      ])
-
-      if (version !== requestVersion.current) return
-
-      setItems(list.results)
-      onUnreadCountChange(count.unread_count)
-    } catch {
-      if (version === requestVersion.current) {
-        setError('دریافت اعلان‌ها انجام نشد. دوباره تلاش کنید.')
-      }
-    } finally {
-      if (version === requestVersion.current) {
-        setLoading(false)
-      }
-    }
+    await Promise.all([
+      invalidateFresh(
+        queryClient,
+        queryKeys.notifications.list,
+        true,
+      ),
+      invalidateFresh(
+        queryClient,
+        queryKeys.notifications.unread,
+        true,
+      ),
+    ])
   }
 
   function togglePanel() {
@@ -144,63 +168,98 @@ export default function NotificationBell({
     }
 
     updatePanelPosition()
+    setMutationError('')
     setOpen(true)
-    void refreshNotifications()
+
+    void queryClient.fetchQuery(
+      notificationQueries.unread(),
+    ).catch(() => {
+      // The query exposes its own error state.
+    })
+  }
+
+  function canMutate() {
+    return (
+      scope.isActive() &&
+      !mutationInProgress.current &&
+      queryClient.isMutating({
+        mutationKey: queryKeys.notifications.inbox,
+      }) === 0
+    )
+  }
+
+  function checkRefreshResult() {
+    const listState = queryClient.getQueryState(
+      queryKeys.notifications.list,
+    )
+
+    const unreadState = queryClient.getQueryState(
+      queryKeys.notifications.unread,
+    )
+
+    if (
+      listState?.status === 'error' ||
+      unreadState?.status === 'error'
+    ) {
+      setMutationError(
+        'عملیات انجام شد، اما تازه‌سازی اعلان‌ها ناموفق بود. لطفاً فهرست را تازه‌سازی کنید.',
+      )
+    }
   }
 
   async function readNotification(notification: NotificationItem) {
-    if (notification.is_read || mutationInProgress.current) return
+    if (
+      notification.is_read ||
+      listQuery.isError ||
+      !canMutate()
+    ) return
 
     mutationInProgress.current = true
-    requestVersion.current += 1
-    setLoading(false)
-    setBusyId(notification.id)
-    setError('')
+    setMutationError('')
 
     try {
-      const updated = await markNotificationRead(notification.id)
-
-      setItems((previous) =>
-        previous.map((item) =>
-          item.id === updated.id ? updated : item,
-        ),
+      await mutations.read.mutateAsync(
+        notification.id,
       )
 
-      onUnreadCountChange(Math.max(0, unreadCount - 1))
+      if (mounted.current && scope.isActive()) {
+        checkRefreshResult()
+      }
     } catch {
-      setError('ثبت وضعیت خوانده‌شدن انجام نشد.')
+      if (mounted.current && scope.isActive()) {
+        setMutationError(
+          'ثبت وضعیت خوانده‌شدن انجام نشد.',
+        )
+      }
     } finally {
       mutationInProgress.current = false
-      setBusyId(null)
     }
   }
 
   async function readAll() {
-    if (mutationInProgress.current || unreadCount === 0) return
+    if (
+      unreadCount === 0 ||
+      listQuery.isError ||
+      !canMutate()
+    ) return
 
     mutationInProgress.current = true
-    requestVersion.current += 1
-    setLoading(false)
-    setReadingAll(true)
-    setError('')
+    setMutationError('')
 
     try {
-      await markAllNotificationsRead()
+      await mutations.readAll.mutateAsync()
 
-      setItems((previous) =>
-        previous.map((item) => ({
-          ...item,
-          is_read: true,
-          read_at: item.read_at ?? new Date().toISOString(),
-        })),
-      )
-
-      onUnreadCountChange(0)
+      if (mounted.current && scope.isActive()) {
+        checkRefreshResult()
+      }
     } catch {
-      setError('خواندن همه اعلان‌ها انجام نشد.')
+      if (mounted.current && scope.isActive()) {
+        setMutationError(
+          'خواندن همه اعلان‌ها انجام نشد.',
+        )
+      }
     } finally {
       mutationInProgress.current = false
-      setReadingAll(false)
     }
   }
 
@@ -261,7 +320,7 @@ export default function NotificationBell({
               <button
                 type="button"
                 onClick={() => void refreshNotifications()}
-                disabled={loading || busyId !== null || readingAll}
+                disabled={loading || inboxMutating}
                 aria-label="به‌روزرسانی اعلان‌ها"
                 title="به‌روزرسانی"
                 className="rounded-md p-1.5 text-muted hover:bg-raised disabled:opacity-50"
@@ -272,7 +331,7 @@ export default function NotificationBell({
               <button
                 type="button"
                 onClick={() => void readAll()}
-                disabled={readingAll || loading || unreadCount === 0}
+                disabled={inboxMutating || loading || listQuery.isError || unreadCount === 0}
                 className="inline-flex items-center gap-1 rounded-md px-2 py-1.5 text-xs text-accent hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <CheckCheck size={15} aria-hidden="true" />
@@ -292,7 +351,7 @@ export default function NotificationBell({
               <p className="p-6 text-center text-sm text-muted">
                 در حال دریافت اعلان‌ها...
               </p>
-            ) : error && items.length === 0 ? (
+            ) : listQuery.isError ? (
               <div className="px-4 py-6 text-center">
                 <button
                   type="button"
@@ -316,7 +375,7 @@ export default function NotificationBell({
                     <li key={item.id} className="border-b border-line last:border-b-0">
                       <button
                         type="button"
-                        disabled={busyId !== null || readingAll}
+                        disabled={inboxMutating}
                         onClick={() => void readNotification(item)}
                         className={`flex w-full items-start gap-3 px-4 py-3 text-right transition-colors hover:bg-raised disabled:cursor-default ${
                           item.is_read ? '' : 'bg-accent-soft/40'

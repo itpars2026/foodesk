@@ -388,7 +388,7 @@ export default function CatalogPage({ user }: { user: User }) {
       {(user.is_superuser || user.roles.includes('hrFood')) && (
         <>
           <HolidayManagement />
-          <NotificationManagement />
+          <NotificationManagement isSuperAdmin={user.is_superuser} />
         </>
       )}
     </div>}

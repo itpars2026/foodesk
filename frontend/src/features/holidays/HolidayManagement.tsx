@@ -1,36 +1,21 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+
+import { queryKeys } from '../../app/queryKeys'
+import { holidayQueries } from './queries'
+import type {
+  Holiday,
+  HolidayFilter,
+  HolidayPreview,
+  HolidayCancelPreview,
+} from './types'
 import { AlertTriangle, CalendarOff, ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react'
 
-import { api, ApiError, RESERVATIONS_CHANGED_EVENT } from '../../api/client'
+import { ApiError } from '../../api/client'
+import { useHolidayMutations } from './mutations'
+import { useSessionMutationScope } from '../../app/sessionMutationScope'
 import JalaliDatePicker from '../../components/ui/JalaliDatePicker'
 import { getApiMessage } from '../../utils/errors'
-
-type Holiday = {
-  id: number
-  date: string
-  description: string
-  is_active: boolean
-  cancelled_by: {
-    id: number
-    username: string
-    full_name: string
-  } | null
-  cancelled_at: string | null
-  created_by: {
-    id: number
-    username: string
-    full_name: string
-  } | null
-}
-
-type HolidayFilter = 'all' | 'active' | 'cancelled'
-
-type HolidayPage = {
-  count: number
-  next: string | null
-  previous: string | null
-  results: Holiday[]
-}
 
 const PAGE_SIZE = 5
 
@@ -39,22 +24,6 @@ const HOLIDAY_FILTERS: { value: HolidayFilter; label: string }[] = [
   { value: 'active', label: 'فعال' },
   { value: 'cancelled', label: 'لغوشده' },
 ]
-
-type HolidayPreview = {
-  date: string
-  is_holiday: boolean
-  reservation_count: number
-  affected_users: number
-  total_toman: number
-}
-
-type HolidayCancelPreview = {
-  id: number
-  date: string
-  reservation_count: number
-  affected_users: number
-  total_toman: number
-}
 
 const formatNumber = (value: number) => value.toLocaleString('fa-IR')
 
@@ -75,96 +44,101 @@ const getTehranToday = () =>
 export default function HolidayManagement() {
   const [date, setDate] = useState(getTehranToday)
   const [description, setDescription] = useState('')
-  const [holidays, setHolidays] = useState<Holiday[]>([])
+  const queryClient = useQueryClient()
+  const mutations = useHolidayMutations()
+  const mutationScope = useSessionMutationScope()
+  const mounted = useRef(false)
+  const [panelOpen, setPanelOpen] = useState(false)
   const [filter, setFilter] = useState<HolidayFilter>('all')
   const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
-  const [listError, setListError] = useState('')
+  const listOptions = holidayQueries.list(filter, page)
+
+  const listQuery = useQuery({
+    ...listOptions,
+    enabled: panelOpen,
+  })
+
+  const listRequestError = listQuery.error
+
+  const invalidPage =
+    page > 1 &&
+    listRequestError instanceof ApiError &&
+    listRequestError.status === 404 &&
+    listRequestError.details !== null &&
+    typeof listRequestError.details === 'object' &&
+    'code' in listRequestError.details &&
+    listRequestError.details.code === 'invalid_page'
+
+  const loading =
+    listQuery.isPending ||
+    listQuery.isFetching ||
+    invalidPage
+
+  const listError =
+    !loading && listRequestError
+      ? getApiMessage(listRequestError)
+      : ''
+
+  const holidays = listQuery.data?.results ?? []
+  const total = listQuery.data?.count ?? 0
 
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
   const [preview, setPreview] = useState<HolidayPreview | null>(null)
-  const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const requestId = useRef(0)
   const submittingRef = useRef(false)
-  const listRequestId = useRef(0)
   const [cancelPreview, setCancelPreview] = useState<HolidayCancelPreview | null>(null)
 
-  const loadHolidays = useCallback((afterMutation = false) => {
-    const currentRequest = ++listRequestId.current
+  if (invalidPage && !listQuery.isFetching) {
+    setCancelPreview(null)
+    setPage(1)
+  }
 
-    return api<HolidayPage>(
-      `/menus/holidays?status=${filter}&page=${page}`,
+  function checkMutationRefresh() {
+    const state = queryClient.getQueryState(
+      listOptions.queryKey,
     )
-      .then((result) => {
-        if (currentRequest !== listRequestId.current) return false
 
-        setHolidays(result.results)
-        setTotal(result.count)
-        setListError('')
+    const err = state?.error
 
-        return true
-      })
-      .catch((err: unknown) => {
-        if (currentRequest !== listRequestId.current) return false
+    const recoverablePage =
+      page > 1 &&
+      err instanceof ApiError &&
+      err.status === 404 &&
+      err.details !== null &&
+      typeof err.details === 'object' &&
+      'code' in err.details &&
+      err.details.code === 'invalid_page'
 
-        if (
-          err instanceof ApiError &&
-          err.status === 404 &&
-          page > 1 &&
-          err.details !== null &&
-          typeof err.details === 'object' &&
-          'code' in err.details &&
-          err.details.code === 'invalid_page'
-        ) {
-          listRequestId.current += 1
-          setHolidays([])
-          setTotal(0)
-          setListError('')
-          setLoading(true)
-          setPage(1)
-          return false
-        }
-
-        setListError(getApiMessage(err))
-
-        if (afterMutation) {
-          setHolidays([])
-          setTotal(0)
-          setError(
-            'عملیات با موفقیت انجام شد، اما تازه‌سازی فهرست تعطیلی‌ها ناموفق بود. لطفاً فهرست را تازه‌سازی کنید.',
-          )
-        }
-
-        return false
-      })
-      .finally(() => {
-        if (currentRequest === listRequestId.current) {
-          setLoading(false)
-        }
-      })
-  }, [filter, page])
-
-  useEffect(() => {
-    void loadHolidays()
-
-    return () => {
-      listRequestId.current += 1
+    if (err && !recoverablePage) {
+      setError(
+        'عملیات با موفقیت انجام شد، اما تازه‌سازی فهرست تعطیلی‌ها ناموفق بود. لطفاً فهرست را تازه‌سازی کنید.',
+      )
     }
-  }, [loadHolidays])
+  }
+
+  async function loadHolidays() {
+    try {
+      await queryClient.cancelQueries({
+        queryKey: listOptions.queryKey,
+        exact: true,
+      })
+
+      await queryClient.fetchQuery(listOptions)
+
+      return true
+    } catch {
+      return false
+    }
+  }
 
   function updateFilter(value: HolidayFilter) {
     if (busy || value === filter) return
 
-    listRequestId.current += 1
     setCancelPreview(null)
-    setHolidays([])
-    setTotal(0)
-    setListError('')
-    setLoading(true)
     setFilter(value)
     setPage(1)
   }
@@ -172,13 +146,36 @@ export default function HolidayManagement() {
   function updatePage(value: number) {
     if (busy || loading || value < 1 || value > totalPages || value === page) return
 
-    listRequestId.current += 1
     setCancelPreview(null)
-    setHolidays([])
-    setListError('')
-    setLoading(true)
     setPage(value)
   }
+
+  function cancelPendingPreviews() {
+    void queryClient.cancelQueries({
+      queryKey: queryKeys.holidays.previews,
+    })
+
+    void queryClient.cancelQueries({
+      queryKey: queryKeys.holidays.cancelPreviews,
+    })
+  }
+
+  useEffect(() => {
+    mounted.current = true
+
+    return () => {
+      mounted.current = false
+      requestId.current += 1
+
+      void queryClient.cancelQueries({
+        queryKey: queryKeys.holidays.previews,
+      })
+
+      void queryClient.cancelQueries({
+        queryKey: queryKeys.holidays.cancelPreviews,
+      })
+    }
+  }, [queryClient])
 
   async function handlePreview() {
     if (!description.trim() || busy || submittingRef.current) return
@@ -192,8 +189,8 @@ export default function HolidayManagement() {
     setNotice('')
 
     try {
-      const result = await api<HolidayPreview>(
-        `/menus/holidays/preview?date=${encodeURIComponent(requestedDate)}`,
+      const result = await queryClient.fetchQuery(
+        holidayQueries.preview(requestedDate),
       )
       if (currentRequest === requestId.current) {
         setPreview(result)
@@ -210,7 +207,7 @@ export default function HolidayManagement() {
   }
 
   async function handleConfirm() {
-    if (!preview || preview.is_holiday || preview.date !== date || busy || !description.trim() || submittingRef.current) return
+    if (!mutationScope.isActive() || !preview || preview.is_holiday || preview.date !== date || busy || !description.trim() || submittingRef.current) return
 
     submittingRef.current = true
     requestId.current += 1
@@ -219,33 +216,35 @@ export default function HolidayManagement() {
     setNotice('')
 
     try {
-      await api('/menus/holidays', {
-        method: 'POST',
-        body: JSON.stringify({
-          date,
-          description: description.trim(),
-        }),
+      await mutations.create.mutateAsync({
+        date,
+        description: description.trim(),
       })
+
+      if (!mounted.current || !mutationScope.isActive()) return
 
       setPreview(null)
       setDescription('')
-      window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT))
       setNotice('تعطیلی ثبت شد. رزروهای فعال این تاریخ لغو شدند.')
-      setListError('')
-      setLoading(true)
-      await loadHolidays(true)
+      checkMutationRefresh()
     } catch (err) {
-      setPreview(null)
-      setError(getApiMessage(err))
+      if (mounted.current && mutationScope.isActive()) {
+        setPreview(null)
+        setError(getApiMessage(err))
+      }
     } finally {
       submittingRef.current = false
-      setBusy(false)
+
+      if (mounted.current && mutationScope.isActive()) {
+        setBusy(false)
+      }
     }
   }
 
   function updateDate(value: string) {
     if (submittingRef.current) return
     requestId.current += 1
+    cancelPendingPreviews()
     setDate(value)
     setPreview(null)
     setBusy(false)
@@ -270,8 +269,8 @@ export default function HolidayManagement() {
     setNotice('')
 
     try {
-      const result = await api<HolidayCancelPreview>(
-        `/menus/holidays/${holiday.id}/cancel-preview`,
+      const result = await queryClient.fetchQuery(
+        holidayQueries.cancelPreview(holiday.id),
       )
       if (currentRequest === requestId.current) {
         setCancelPreview(result)
@@ -284,7 +283,7 @@ export default function HolidayManagement() {
   }
 
   async function handleConfirmCancellation() {
-    if (!cancelPreview || busy || submittingRef.current) return
+    if (!mutationScope.isActive() || !cancelPreview || busy || submittingRef.current) return
 
     const holiday = holidays.find((item) => item.id === cancelPreview.id)
     if (loading || listError || !holiday?.is_active || holiday.date >= getTehranToday()) {
@@ -299,29 +298,39 @@ export default function HolidayManagement() {
     setNotice('')
 
     try {
-      const result = await api<{ restored_count: number }>(
-        `/menus/holidays/${holiday.id}/cancel`,
-        { method: 'POST' },
+      const result = await mutations.cancel.mutateAsync(
+        holiday.id,
       )
+
+      if (!mounted.current || !mutationScope.isActive()) return
       setCancelPreview(null)
-      window.dispatchEvent(new Event(RESERVATIONS_CHANGED_EVENT))
       setNotice(
         `تعطیلی لغو شد و ${formatNumber(result.restored_count)} رزرو بازیابی شد.`,
       )
-      setListError('')
-      setLoading(true)
-      await loadHolidays(true)
+      checkMutationRefresh()
     } catch (err) {
-      setCancelPreview(null)
-      setError(getApiMessage(err))
+      if (mounted.current && mutationScope.isActive()) {
+        setCancelPreview(null)
+        setError(getApiMessage(err))
+      }
     } finally {
       submittingRef.current = false
-      setBusy(false)
+
+      if (mounted.current && mutationScope.isActive()) {
+        setBusy(false)
+      }
     }
   }
 
   return (
-    <details className="min-w-0 rounded-xl border border-line bg-surface">
+    <details
+      className="min-w-0 rounded-xl border border-line bg-surface"
+      onToggle={(event) => {
+        if (event.target === event.currentTarget) {
+          setPanelOpen(event.currentTarget.open)
+        }
+      }}
+    >
       <summary className="cursor-pointer bg-accent-soft px-5 py-5 text-base font-bold text-accent dark:bg-active">
         مدیریت تعطیلی‌های سازمانی
       </summary>
@@ -353,6 +362,7 @@ export default function HolidayManagement() {
               onChange={(event) => {
                 if (submittingRef.current) return
                 requestId.current += 1
+                cancelPendingPreviews()
                 setDescription(event.target.value)
                 setPreview(null)
                 setBusy(false)
@@ -445,8 +455,6 @@ export default function HolidayManagement() {
               aria-label="تازه‌سازی تعطیلی‌ها"
               onClick={() => {
                 setCancelPreview(null)
-                setListError('')
-                setLoading(true)
                 void loadHolidays()
               }}
               disabled={busy}
