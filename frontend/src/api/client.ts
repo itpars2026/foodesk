@@ -38,15 +38,34 @@ export const apiClient = axios.create({
 export const SESSION_EXPIRED_EVENT = 'pi-food:session-expired'
 export const RESERVATIONS_CHANGED_EVENT = 'pi-food:reservations-changed'
 
-let sessionVerification: Promise<void> | null = null
+let sessionGeneration = 0
 
-function verifySessionAfterAuthError(): Promise<void> {
-  if (sessionVerification) return sessionVerification
+let sessionVerification: {
+  generation: number
+  promise: Promise<void>
+} | null = null
 
-  sessionVerification = apiClient
+export function advanceApiSessionGeneration(): void {
+  sessionGeneration += 1
+  sessionVerification = null
+}
+
+function verifySessionAfterAuthError(
+  generation: number,
+): Promise<void> {
+  if (generation !== sessionGeneration) {
+    return Promise.resolve()
+  }
+
+  if (sessionVerification?.generation === generation) {
+    return sessionVerification.promise
+  }
+
+  const promise = apiClient
     .get('/auth/session')
     .then(({ data }: { data: unknown }) => {
       if (
+        generation === sessionGeneration &&
         data &&
         typeof data === 'object' &&
         'authenticated' in data &&
@@ -57,6 +76,7 @@ function verifySessionAfterAuthError(): Promise<void> {
     })
     .catch((error: unknown) => {
       if (
+        generation === sessionGeneration &&
         axios.isAxiosError(error) &&
         [401, 403].includes(error.response?.status ?? 0)
       ) {
@@ -64,16 +84,23 @@ function verifySessionAfterAuthError(): Promise<void> {
       }
     })
     .finally(() => {
-      sessionVerification = null
+      if (sessionVerification?.promise === promise) {
+        sessionVerification = null
+      }
     })
 
-  return sessionVerification
+  sessionVerification = { generation, promise }
+
+  return promise
 }
 
 export async function api<T>(
   path: string,
   init: RequestInit = {},
 ): Promise<T> {
+  const generation = sessionGeneration
+  init.signal?.throwIfAborted()
+
   const method = (init.method ?? 'GET').toUpperCase()
 
   const headers = new Headers(init.headers)
@@ -96,7 +123,10 @@ export async function api<T>(
       signal: init.signal ?? undefined,
     })
 
+    init.signal?.throwIfAborted()
+
     if (
+      generation === sessionGeneration &&
       ['POST', 'PATCH', 'DELETE'].includes(method) &&
       /^\/reservations(?:\/\d+)?(?:\/cancel)?$/.test(path)
     ) {
@@ -112,9 +142,11 @@ export async function api<T>(
     if (axios.isAxiosError(error) && error.response) {
       if (
         [401, 403].includes(error.response.status) &&
-        !path.startsWith('/auth/')
+        !path.startsWith('/auth/') &&
+        generation === sessionGeneration &&
+        !init.signal?.aborted
       ) {
-        await verifySessionAfterAuthError()
+        await verifySessionAfterAuthError(generation)
       }
 
       throw new ApiError(

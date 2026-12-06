@@ -1,13 +1,26 @@
 import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import {
+  selectedCatalogPricesMatch,
+  selectedMenuPricesMatch,
+} from '../../features/reservations/priceValidation'
+import {
+  fetchReservationPrices,
+} from '../../features/reservations/pricePreflight'
 
-import { api } from '../../api/client'
-import { getProfile, getProfileOptions } from '../../api/endpoints'
+import {
+  useReservationMutations,
+} from '../../features/reservations/mutations'
+import {
+  useSessionMutationScope,
+} from '../../app/sessionMutationScope'
+import {
+  profileQueries,
+} from '../../features/profile/queries'
 import type {
   CatalogItem,
-  ProfileOption,
-  Reservation,
   WeeklyMenu,
 } from '../../api/types'
 import CatalogMultiSelect from '../ui/CatalogMultiSelect'
@@ -50,21 +63,52 @@ export default function ReservationDialog({
   dayMenus,
   sides,
   drinks,
+  weekStart,
+  onPriceChanged,
   onClose,
-  onSaved,
 }: {
   menu: WeeklyMenu
   dayMenus: WeeklyMenu[]
   sides: CatalogItem[]
   drinks: CatalogItem[]
+  weekStart: string
+  onPriceChanged: () => Promise<void>
   onClose: () => void
-  onSaved: () => Promise<void>
 }) {
   const current = menu.reservation?.current_item
-  const [building, setBuilding] = useState(current?.building?.toString() ?? '')
-  const [buildingOptions, setBuildingOptions] = useState<ProfileOption[]>([])
-  const [buildingLoading, setBuildingLoading] = useState(true)
-  const [buildingLoadError, setBuildingLoadError] = useState('')
+  const [buildingOverride, setBuilding] =
+    useState<string | null>(null)
+
+  const profileQuery = useQuery(profileQueries.details())
+  const optionsQuery = useQuery(profileQueries.options())
+
+  const buildingOptions = optionsQuery.data?.buildings ?? []
+
+  const buildingLoading =
+    profileQuery.isPending ||
+    profileQuery.isFetching ||
+    optionsQuery.isPending ||
+    optionsQuery.isFetching
+
+  const buildingQueryError =
+    profileQuery.error ?? optionsQuery.error
+
+  const buildingLoadError = buildingQueryError
+    ? getApiMessage(buildingQueryError)
+    : ''
+
+  const profileBuilding = profileQuery.data?.building
+
+  const defaultBuilding = menu.reservation
+    ? (current?.building?.toString() ?? '')
+    : profileBuilding != null &&
+        buildingOptions.some(
+          (option) => option.id === profileBuilding,
+        )
+      ? String(profileBuilding)
+      : ''
+
+  const building = buildingOverride ?? defaultBuilding
   const [sideQuantities, setSideQuantities] = useState<CatalogQuantities>(() =>
     initialQuantities(
       current?.side_items?.map((entry) => ({
@@ -99,46 +143,39 @@ export default function ReservationDialog({
   )
 
   const hasNewSelections = selectedMenus.length > 0
-  const [saving, setSaving] = useState(false)
-  const [canceling, setCanceling] = useState(false)
+  const mutations = useReservationMutations()
+  const mutationScope = useSessionMutationScope()
+  const operationLock = useRef(false)
+  const mounted = useRef(false)
+
+  const [checkingPrices, setCheckingPrices] = useState(false)
+  const [priceChanged, setPriceChanged] = useState(false)
+
+  useEffect(() => {
+    mounted.current = true
+
+    return () => {
+      mounted.current = false
+    }
+  }, [])
+
+  function requestClose() {
+    if (!operationLock.current) {
+      onClose()
+    }
+  }
+
+  const saving =
+    checkingPrices ||
+    mutations.create.isPending ||
+    mutations.update.isPending
+
+  const canceling = mutations.cancel.isPending
   const [error, setError] = useState('')
   const [saved, setSaved] = useState(false)
   const [cancelled, setCancelled] = useState(false)
   const dialogRef = useRef<HTMLElement>(null)
   const onCloseRef = useRef(onClose)
-
-  useEffect(() => {
-    let active = true
-
-    Promise.all([getProfile(), getProfileOptions()])
-      .then(([profile, options]) => {
-        if (!active) return
-
-        setBuildingOptions(options.buildings)
-
-        if (!menu.reservation) {
-          const profileBuilding = profile.building
-          const isAvailable = options.buildings.some(
-            (option) => option.id === profileBuilding,
-          )
-          setBuilding(
-            profileBuilding !== null && isAvailable
-              ? String(profileBuilding)
-              : '',
-          )
-        }
-      })
-      .catch((loadError: unknown) => {
-        if (active) setBuildingLoadError(getApiMessage(loadError))
-      })
-      .finally(() => {
-        if (active) setBuildingLoading(false)
-      })
-
-    return () => {
-      active = false
-    }
-  }, [menu.reservation])
 
   useEffect(() => {
     onCloseRef.current = onClose
@@ -183,7 +220,9 @@ export default function ReservationDialog({
       if (event.key === 'Escape') {
         event.preventDefault()
         event.stopPropagation()
-        onCloseRef.current()
+        if (!operationLock.current) {
+          onCloseRef.current()
+        }
         return
       }
 
@@ -253,7 +292,22 @@ export default function ReservationDialog({
 
   async function save(event: FormEvent) {
     event.preventDefault()
+
+    if (
+      operationLock.current ||
+      saving ||
+      canceling ||
+      !mutationScope.isActive()
+    ) {
+      return
+    }
+
     setError('')
+
+    if (priceChanged) {
+      setError('اطلاعات تغییر کرده است. پنجره رزرو را ببندید و دوباره باز کنید.')
+      return
+    }
 
     if (!hasNewSelections && !menu.reservation) {
       setError('حداقل یک غذا انتخاب کنید.')
@@ -270,7 +324,7 @@ export default function ReservationDialog({
       return
     }
 
-    setSaving(true)
+    operationLock.current = true
     const item = {
       ...(
         menu.reservation
@@ -294,32 +348,73 @@ export default function ReservationDialog({
         })),
     }
     try {
+      setCheckingPrices(true)
+
+      const latest = await mutationScope.run((signal) =>
+        fetchReservationPrices(weekStart, signal),
+      )
+
+      if (!mounted.current || !mutationScope.isActive()) {
+        return
+      }
+
+      const expectedMenus = hasNewSelections
+        ? selectedMenus
+        : [menu]
+
+      const pricesMatch =
+        selectedMenuPricesMatch(expectedMenus, latest.menus) &&
+        selectedCatalogPricesMatch(
+          sides,
+          latest.sides,
+          sideQuantities,
+        ) &&
+        selectedCatalogPricesMatch(
+          drinks,
+          latest.drinks,
+          drinkQuantities,
+        )
+
+      if (!pricesMatch) {
+        setPriceChanged(true)
+        setError(
+          'قیمت یا وضعیت اقلام تغییر کرده است. پنجره رزرو را ببندید و دوباره باز کنید.',
+        )
+
+        await onPriceChanged()
+        return
+      }
+
+      setCheckingPrices(false)
+
       if (hasNewSelections) {
-        await api<Reservation[]>('/reservations', {
-          method: 'POST',
-          body: JSON.stringify({
-            reservations: selectedMenus.map((option) => ({
-              ...item,
-              menu: option.id,
-              building: Number(building),
-            })),
-          }),
+        await mutations.create.mutateAsync({
+          reservations: selectedMenus.map((option) => ({
+            ...item,
+            menu: option.id,
+            building: Number(building),
+          })),
         })
       } else if (menu.reservation) {
-        await api<Reservation>(
-          `/reservations/${menu.reservation.id}`,
-          {
-            method: 'PATCH',
-            body: JSON.stringify(item),
-          },
-        )
+        await mutations.update.mutateAsync({
+          id: menu.reservation.id,
+          item,
+        })
       }
-      await onSaved()
-      setSaved(true)
+
+      if (mounted.current && mutationScope.isActive()) {
+        setSaved(true)
+      }
     } catch (saveError) {
-      setError(getApiMessage(saveError))
+      if (mounted.current && mutationScope.isActive()) {
+        setError(getApiMessage(saveError))
+      }
     } finally {
-      setSaving(false)
+      if (mounted.current && mutationScope.isActive()) {
+        setCheckingPrices(false)
+      }
+
+      operationLock.current = false
     }
   }
 
@@ -327,17 +422,33 @@ export default function ReservationDialog({
     useState<'food' | 'side' | 'drink'>('food')
 
   async function cancelReservation() {
-    if (!menu.reservation) return
-    setCanceling(true)
+    if (
+      !menu.reservation ||
+      operationLock.current ||
+      saving ||
+      canceling ||
+      !mutationScope.isActive()
+    ) {
+      return
+    }
+
+    operationLock.current = true
     setError('')
+
     try {
-      await api<Reservation>(`/reservations/${menu.reservation.id}/cancel`, { method: 'POST', body: '{}' })
-      await onSaved()
-      setCancelled(true)
+      await mutations.cancel.mutateAsync(
+        menu.reservation.id,
+      )
+
+      if (mounted.current && mutationScope.isActive()) {
+        setCancelled(true)
+      }
     } catch (cancelError) {
-      setError(getApiMessage(cancelError))
+      if (mounted.current && mutationScope.isActive()) {
+        setError(getApiMessage(cancelError))
+      }
     } finally {
-      setCanceling(false)
+      operationLock.current = false
     }
   }
 
@@ -347,13 +458,13 @@ export default function ReservationDialog({
         type="button"
         aria-label="بستن پنجره رزرو با کلیک روی پس‌زمینه"
         className="absolute inset-0 h-full w-full cursor-default border-0 bg-transparent"
-        onClick={onClose}
+        onClick={requestClose} disabled={saving || canceling}
         tabIndex={-1}
       />
       <section aria-labelledby="reservation-dialog-title" aria-modal="true" className="relative z-10 flex w-full max-w-[480px] max-h-[calc(100dvh-16px)] sm:max-h-[min(90dvh,760px)] flex-col overflow-hidden rounded-2xl border border-line bg-surface text-ink p-[22px] shadow-[0_20px_70px_#09252d33] max-[680px]:max-h-[calc(100dvh-16px)] max-[680px]:self-center max-[680px]:rounded-t-2xl max-[680px]:rounded-b-[10px] max-[680px]:p-3 min-h-0" ref={dialogRef} tabIndex={-1} role="dialog">
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-line pb-[17px]">
           <div><p className="mt-0 mb-[3px] text-xs font-bold text-accent">{formatDate(menu.date)}</p><h2 className="m-0 text-xl" id="reservation-dialog-title">{saved ? 'رزرو ثبت شد' : cancelled ? 'رزرو لغو شد' : menu.food_name}</h2></div>
-          <button aria-label="بستن" className={iconButtonClass} onClick={onClose} type="button"><X size={19} /></button>
+          <button aria-label="بستن" className={iconButtonClass} onClick={requestClose} disabled={saving || canceling} type="button"><X size={19} /></button>
         </div>
         {saved || cancelled ? <div className="rounded-[9px] border border-[#c9e5d7] bg-[#f0faf4] p-[14px] leading-[1.8] text-[#176441] dark:border-positive/40 dark:bg-raised dark:text-positive" role="status">{saved ? 'انتخابت برای این روز ثبت شد.' : 'رزرو این روز لغو شد و در سوابق باقی ماند.'}</div> : <form className="flex min-h-0 flex-1 flex-col overflow-hidden" onSubmit={save}>
   <div className="min-h-0 flex-1 space-y-[11px] overflow-y-auto overscroll-y-contain pt-4 pe-1">
@@ -602,7 +713,7 @@ export default function ReservationDialog({
             <span className="min-w-0 text-center leading-6">ساختمان محل تحویل</span>
             <select
               className="min-h-[46px] min-w-0 w-full rounded-[9px] border border-line bg-surface px-[13px] py-[10px] text-ink"
-              disabled={buildingLoading || Boolean(buildingLoadError)}
+              disabled={saving || canceling || buildingLoading || Boolean(buildingLoadError)}
               onChange={(event) => setBuilding(event.target.value)}
               required
               value={building}
@@ -635,7 +746,9 @@ export default function ReservationDialog({
   <div className="z-10 shrink-0 space-y-2 border-t border-line bg-surface pt-2">
 <div className="mt-1 flex justify-between gap-[10px] border-t border-line py-[11px] text-sm text-muted"><span>جمع این انتخاب</span><strong className="text-ink">{formatMoney(total)}</strong></div>
           {error && <p className="mb-[15px] rounded-[9px] border border-[#f0c9cb] bg-[#fff4f4] px-[14px] py-3 text-sm leading-[1.7] text-[#8b242a] dark:border-negative/40 dark:bg-raised dark:text-negative" role="alert">{error}</p>}
-          <button className={buttonClass('primary', 'w-full')} disabled={saving || canceling || buildingLoading || Boolean(buildingLoadError)} type="submit">{saving
+          <button className={buttonClass('primary', 'w-full')} disabled={priceChanged || saving || canceling || buildingLoading || Boolean(buildingLoadError)} type="submit">{checkingPrices
+  ? 'در حال بررسی قیمت‌ها…'
+  : saving
   ? 'در حال ثبت…'
   : hasNewSelections
     ? selectedMenus.length === 1 ? 'ثبت رزرو' : `ثبت ${selectedMenus.length} غذا`

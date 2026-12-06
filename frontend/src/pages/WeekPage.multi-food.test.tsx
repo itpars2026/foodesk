@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { WeeklyMenu } from '../api/types'
 import { server } from '../test/server'
 import { dateToIso, getWeekStart } from '../utils/date'
+import { renderWithQueryClient } from '../test/queryClient'
 import WeekPage from './WeekPage'
 
 const date = dateToIso(getWeekStart(new Date()))
@@ -85,7 +86,7 @@ describe('WeekPage multiple main food reservations', () => {
         },
       )
 
-      render(<WeekPage />)
+      renderWithQueryClient(<WeekPage />)
 
       await user.click(
         await screen.findByRole('button', { name: 'انتخاب غذا' }),
@@ -164,7 +165,7 @@ describe('WeekPage multiple main food reservations', () => {
       },
     )
 
-    render(<WeekPage />)
+    renderWithQueryClient(<WeekPage />)
 
     await user.click(
       await screen.findByRole('button', { name: 'انتخاب غذا' }),

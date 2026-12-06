@@ -10,7 +10,11 @@ import {
 import { SessionQueryProvider } from './app/sessionQueryProvider'
 import type { Page } from './app/navigation'
 import { canSeeReport, canAccessCatalog } from './app/permissions'
-import { ApiError, SESSION_EXPIRED_EVENT } from './api/client'
+import {
+  ApiError,
+  SESSION_EXPIRED_EVENT,
+  advanceApiSessionGeneration,
+} from './api/client'
 import { getSession, login, logout } from './api/endpoints'
 import type { User } from './api/types'
 import MainShell from './components/layout/MainShell'
@@ -172,6 +176,8 @@ export default function App() {
 
   useEffect(() => {
     function handleSessionExpired() {
+      advanceApiSessionGeneration()
+
       const path = normalizePath(window.location.pathname)
 
       const destination =
@@ -229,6 +235,8 @@ export default function App() {
 
     try {
       const session = await login(username, password)
+
+      advanceApiSessionGeneration()
       setUser(session)
 
       if (session.must_change_password) {
@@ -250,6 +258,7 @@ export default function App() {
   async function handlePasswordChanged(session: User) {
     const destination = requestedDestination(pendingPath)
 
+    advanceApiSessionGeneration()
     setUser(session)
     clearDestination()
 
@@ -264,6 +273,7 @@ export default function App() {
 
     try {
       await logout()
+      advanceApiSessionGeneration()
     } catch (error) {
       setLogoutError(
         `خروج از حساب انجام نشد. ${getApiMessage(error)}`

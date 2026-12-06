@@ -13,7 +13,9 @@ import {
 } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { api, RESERVATIONS_CHANGED_EVENT } from '../../api/client'
+import {
+  useWalletSummary,
+} from '../../features/reservations/useWalletSummary'
 import { getNotificationUnreadCount } from '../../api/endpoints'
 import type { User } from '../../api/types'
 import { formatMoney } from '../../utils/format'
@@ -29,11 +31,7 @@ import {
   toggleTheme,
 } from '../../app/theme'
 
-type WalletSummary = {
-  month: string
-  spent_toman: number
-  reservation_count: number
-}
+
 
 const navItems: { key: Page; label: string; icon: typeof CalendarDays }[] = [
   { key: 'week', label: 'رزرو هفته', icon: CalendarDays },
@@ -55,8 +53,7 @@ export default function MainShell({
   children: ReactNode
 }) {
   const branding = useBranding()
-  const [wallet, setWallet] = useState<WalletSummary | null>(null)
-  const [walletError, setWalletError] = useState(false)
+  const { wallet, walletError } = useWalletSummary(page)
   const [theme, setCurrentTheme] = useState(getCurrentTheme)
 
   const [notificationUnreadCount, setNotificationUnreadCount] = useState(0)
@@ -111,63 +108,6 @@ export default function MainShell({
       window.removeEventListener(THEME_CHANGED_EVENT, syncTheme)
     }
   }, [])
-
-  useEffect(() => {
-    let active = true
-    let requestId = 0
-
-    function refreshWallet() {
-      const currentRequest = ++requestId
-
-      api<WalletSummary>('/reservations/wallet-summary')
-        .then((result) => {
-          if (!active || currentRequest !== requestId) return
-          setWallet(result)
-          setWalletError(false)
-        })
-        .catch(() => {
-          if (!active || currentRequest !== requestId) return
-          setWallet(null)
-          setWalletError(true)
-        })
-    }
-
-    function refreshWhenVisible() {
-      if (!document.hidden) refreshWallet()
-    }
-
-    refreshWallet()
-
-    window.addEventListener(
-      RESERVATIONS_CHANGED_EVENT,
-      refreshWallet,
-    )
-    window.addEventListener('focus', refreshWallet)
-    document.addEventListener(
-      'visibilitychange',
-      refreshWhenVisible,
-    )
-
-    // Also refresh automatically if a month changes in an open tab.
-    const refreshInterval = window.setInterval(
-      refreshWallet,
-      5 * 60 * 1000,
-    )
-
-    return () => {
-      active = false
-      window.clearInterval(refreshInterval)
-      window.removeEventListener(
-        RESERVATIONS_CHANGED_EVENT,
-        refreshWallet,
-      )
-      window.removeEventListener('focus', refreshWallet)
-      document.removeEventListener(
-        'visibilitychange',
-        refreshWhenVisible,
-      )
-    }
-  }, [page, user.id])
 
   const walletAmount = walletError
     ? 'در دسترس نیست'
