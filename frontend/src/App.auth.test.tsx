@@ -660,7 +660,7 @@ describe('Authentication and routing', () => {
       )
     )
 
-    renderAt('/admin/groups')
+    renderAt('/management/groups')
 
     expect(
       await screen.findByRole('heading', {
@@ -668,7 +668,7 @@ describe('Authentication and routing', () => {
       })
     ).toBeInTheDocument()
 
-    expect(window.location.pathname).toBe('/admin/groups')
+    expect(window.location.pathname).toBe('/management/groups')
 
     expect(
       screen.getAllByRole('button', {
@@ -687,7 +687,7 @@ describe('Authentication and routing', () => {
       )
     )
 
-    renderAt('/admin/groups')
+    renderAt('/management/groups')
 
     expect(
       await screen.findByRole('heading', {
@@ -725,7 +725,7 @@ describe('Authentication and routing', () => {
       )
     )
 
-    renderAt('/admin/groups')
+    renderAt('/management/groups')
 
     expect(
       await screen.findByRole('heading', {
@@ -753,7 +753,7 @@ describe('Authentication and routing', () => {
       )
     )
 
-    const firstRender = renderAt('/admin/groups')
+    const firstRender = renderAt('/management/groups')
 
     await screen.findByRole('heading', {
       name: 'ورود به حساب',
@@ -763,7 +763,7 @@ describe('Authentication and routing', () => {
       expect(window.location.pathname).toBe('/login')
       expect(window.location.search).toBe('')
       expect(sessionStorage.getItem('foodesk:login-redirect'))
-        .toBe('/admin/groups')
+        .toBe('/management/groups')
     })
 
     firstRender.unmount()
@@ -782,7 +782,7 @@ describe('Authentication and routing', () => {
       })
     ).toBeInTheDocument()
 
-    expect(window.location.pathname).toBe('/admin/groups')
+    expect(window.location.pathname).toBe('/management/groups')
     expect(window.location.search).toBe('')
     expect(sessionStorage.getItem('foodesk:login-redirect'))
       .toBeNull()
@@ -799,7 +799,7 @@ describe('Authentication and routing', () => {
       )
     )
 
-    renderAt('/admin/groups')
+    renderAt('/management/groups')
 
     await screen.findByRole('heading', {
       name: 'ورود به حساب',
