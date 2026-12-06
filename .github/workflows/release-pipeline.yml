@@ -27,7 +27,7 @@ jobs:
       github.event.workflow_run.head_sha == github.sha &&
       vars.ENABLE_AUTOMATED_RELEASE_PIPELINE == 'true'
 
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: staging-automated
     timeout-minutes: 30
 
@@ -214,7 +214,7 @@ jobs:
           python3 -m venv "$RUNNER_TEMP/foodesk-browser"
 
           "$RUNNER_TEMP/foodesk-browser/bin/pip" \
-            install "playwright==1.51.0"
+            install "playwright==1.65.3"
 
           "$RUNNER_TEMP/foodesk-browser/bin/python" \
             -m playwright install --with-deps chromium
@@ -272,7 +272,7 @@ jobs:
   production_preflight:
     name: Production migration preflight
     needs: staging
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: production-preflight
     timeout-minutes: 20
 
@@ -432,7 +432,7 @@ jobs:
       vars.ENABLE_AUTOMATED_PRODUCTION == 'true' &&
       needs.production_preflight.result == 'success' &&
       needs.production_preflight.outputs.pending_count != '0'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: production-migrations
     timeout-minutes: 5
 
@@ -481,7 +481,7 @@ jobs:
         )
       )
 
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: production-automatic
     timeout-minutes: 40
 
