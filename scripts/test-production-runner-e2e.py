@@ -13,7 +13,71 @@ SHA = "b" * 40
 
 class ProductionRunnerTests(unittest.TestCase):
 
-    def execute(self, scenario):
+    def test_preflight_has_no_deployment_side_effects(self):
+        for scenario, expected_count in (
+            ("ordinary_success", 0),
+            ("success", 9),
+        ):
+            with self.subTest(scenario=scenario):
+                result = self.execute(scenario, preflight=True)
+                output = str(result['output'])
+                calls = str(result['calls'])
+
+                self.assertEqual(result['rc'], 0, output)
+                self.assertIn(
+                    f"PRODUCTION_PENDING_COUNT={expected_count}",
+                    output,
+                )
+                self.assertIn("PRODUCTION_PREFLIGHT=SUCCESS", output)
+                self.assertIn("DATABASE_MODIFIED=NO", output)
+                self.assertIn(
+                    "PRODUCTION_CONTAINERS_REPLACED=NO", output
+                )
+
+                for forbidden in (
+                    "docker compose up",
+                    "docker compose stop",
+                    "pg_dump",
+                    "migrate --noinput",
+                    "maintenance on",
+                    "ALTER ROLE",
+                    "activate-production-roles activate",
+                ):
+                    self.assertNotIn(forbidden, calls)
+
+    def test_preflight_fails_closed(self):
+        for scenario in (
+            "wrong_volume",
+            "existing_guard",
+            "existing_maintenance",
+            "incomplete_roles",
+            "database_security_failure",
+            "runtime_failure",
+            "plan_failure",
+            "downgrade",
+            "bootstrap_success",
+        ):
+            with self.subTest(scenario=scenario):
+                result = self.execute(scenario, preflight=True)
+                output = str(result['output'])
+                calls = str(result['calls'])
+
+                self.assertNotEqual(result['rc'], 0, output)
+                self.assertNotIn(
+                    "PRODUCTION_PREFLIGHT=SUCCESS", output
+                )
+
+                for forbidden in (
+                    "docker compose up",
+                    "docker compose stop",
+                    "pg_dump",
+                    "migrate --noinput",
+                    "maintenance on",
+                    "ALTER ROLE",
+                ):
+                    self.assertNotIn(forbidden, calls)
+
+    def execute(self, scenario, preflight=False):
         with tempfile.TemporaryDirectory(
             prefix="foodesk-production-e2e-"
         ) as directory:
@@ -408,6 +472,15 @@ else:
                 "DEPLOY_DRY_RUN": "0",
                 "PRODUCTION_MIGRATIONS_APPROVED_SHA": approval,
             }
+
+            if preflight:
+                env.update({
+                    "DEPLOY_PREFLIGHT": "1",
+                    "DEPLOY_DRY_RUN": "1",
+                    "ALLOW_PRODUCTION_DEPLOY": "false",
+                    "PRODUCTION_MIGRATIONS_APPROVED_SHA": "",
+                    "PRODUCTION_BOOTSTRAP_APPROVED_SHA": "",
+                })
 
             if scenario.startswith("bootstrap_"):
                 env["PRODUCTION_BOOTSTRAP_APPROVED_SHA"] = SHA

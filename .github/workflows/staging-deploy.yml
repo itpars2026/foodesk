@@ -20,7 +20,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: foodesk-staging-deploy
+  group: foodesk-release-deployment
   cancel-in-progress: false
 
 jobs:

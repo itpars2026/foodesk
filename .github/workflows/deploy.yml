@@ -17,6 +17,8 @@ on:
       - '.github/workflows/frontend-ci.yml'
       - '.github/workflows/scripts-ci.yml'
       - '.github/workflows/staging-deploy.yml'
+      - '.github/workflows/release-pipeline.yml'
+      - '.github/workflows/manual-production-deploy.yml'
 
   pull_request:
     branches:
@@ -34,6 +36,8 @@ on:
       - '.github/workflows/frontend-ci.yml'
       - '.github/workflows/scripts-ci.yml'
       - '.github/workflows/staging-deploy.yml'
+      - '.github/workflows/release-pipeline.yml'
+      - '.github/workflows/manual-production-deploy.yml'
 
   workflow_dispatch:
 

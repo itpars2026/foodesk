@@ -29,6 +29,22 @@ if [[ "$DEPLOY_DRY_RUN" != 0 && "$DEPLOY_DRY_RUN" != 1 ]]; then
   exit 1
 fi
 
+DEPLOY_PREFLIGHT="${DEPLOY_PREFLIGHT:-0}"
+
+if [[ "$DEPLOY_PREFLIGHT" != 0 &&
+      "$DEPLOY_PREFLIGHT" != 1 ]]; then
+  echo "ERROR: Invalid DEPLOY_PREFLIGHT"
+  exit 1
+fi
+
+if [[ "$DEPLOY_PREFLIGHT" == 1 ]]; then
+  if [[ "$DEPLOY_DRY_RUN" != 1 ||
+        "$IMAGE_SOURCE" != registry ]]; then
+    echo "ERROR: Preflight requires registry dry-run"
+    exit 1
+  fi
+fi
+
 # Production must use the CI-authorized registry release path.
 if [[ "$DEPLOY_DRY_RUN" == 0 && "$IMAGE_SOURCE" != registry ]]; then
   echo "ERROR: Production requires IMAGE_SOURCE=registry"
@@ -172,7 +188,8 @@ if [[ "$IMAGE_SOURCE" == registry ]]; then
 
   python3 scripts/release/verify-ci.py "$SHA"
 
-  if [[ "$DEPLOY_DRY_RUN" == 1 ]]; then
+  if [[ "$DEPLOY_DRY_RUN" == 1 &&
+        "$DEPLOY_PREFLIGHT" == 0 ]]; then
     echo "=== CHECK VERIFIED RELEASE (NO LOAD) ==="
     bash scripts/release/load-release.sh "$SHA" check
 
@@ -251,6 +268,11 @@ BOOTSTRAP_REQUIRED=0
 
 case "$DATABASE_ROLE_STATE" in
   LEGACY)
+    if [[ "$DEPLOY_PREFLIGHT" == 1 ]]; then
+      echo "ERROR: Bootstrap requires the manual recovery path"
+      exit 1
+    fi
+
     if [[ "${PRODUCTION_BOOTSTRAP_APPROVED_SHA:-}" != "$SHA" ]]; then
       echo "ERROR: Production bootstrap requires separate approval"
       exit 1
@@ -398,11 +420,25 @@ print("PENDING_MIGRATIONS=" + str(len(plan)))
 echo "$PENDING_MIGRATIONS"
 
 PENDING_COUNT="$(printf '%s\n' "$PENDING_MIGRATIONS" |
-  sed -n 's/^PENDING_MIGRATIONS=\([0-9][0-9]*\)$/\1/p')"
+  awk '
+    /^PENDING_MIGRATIONS=/ {
+      count++
+      if ($0 !~ /^PENDING_MIGRATIONS=(0|[1-9][0-9]*)$/) {
+        invalid=1
+      }
+      sub(/^PENDING_MIGRATIONS=/, "")
+      value=$0
+    }
+    END {
+      if (count != 1 || invalid) {
+        exit 1
+      }
+      print value
+    }
+  ')"
 
-[[ "$PENDING_COUNT" =~ ^[0-9]+$ ]]
-
-if (( PENDING_COUNT > 0 )); then
+if (( PENDING_COUNT > 0 )) &&
+   [[ "$DEPLOY_PREFLIGHT" == 0 ]]; then
   if [[ "${PRODUCTION_MIGRATIONS_APPROVED_SHA:-}" != "$SHA" ]]; then
     echo "ERROR: Pending migrations require separate approval"
     exit 1
@@ -418,6 +454,14 @@ if (( BOOTSTRAP_REQUIRED )); then
   PENDING_COUNT=0
 else
   verify_target_database
+fi
+
+if [[ "$DEPLOY_PREFLIGHT" == 1 ]]; then
+  echo "PRODUCTION_PENDING_COUNT=$PENDING_COUNT"
+  echo "PRODUCTION_PREFLIGHT=SUCCESS"
+  echo "DATABASE_MODIFIED=NO"
+  echo "PRODUCTION_CONTAINERS_REPLACED=NO"
+  exit 0
 fi
 
 if [[ "$DEPLOY_DRY_RUN" == 1 ]]; then
