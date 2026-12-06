@@ -136,7 +136,7 @@ jobs:
             -o ServerAliveInterval=10 \
             -o ServerAliveCountMax=3 \
             "$VPS_USER@100.124.173.20" \
-            bash -se -- "$TARGET_SHA" "$APPROVED_SHA" <<'REMOTE'
+            bash -se -- "$TARGET_SHA" "$APPROVED_SHA" <<'REMOTE' | tee "$RUNNER_TEMP/staging-deploy.log"
           set -Eeuo pipefail
 
           SHA="$1"
@@ -172,7 +172,7 @@ jobs:
 
           git merge-base --is-ancestor HEAD "$SHA"
 
-          python3 scripts/release/verify-ci.py "$SHA"
+          python3 scripts/release/verify-ci.py "$SHA" </dev/null
 
           git merge --ff-only "$SHA"
 
@@ -181,23 +181,26 @@ jobs:
 
           echo "=== PREPARE RELEASE ==="
 
-          bash scripts/release/prepare-pipeline.sh "$SHA"
+          bash scripts/release/prepare-pipeline.sh "$SHA" </dev/null
 
           echo "=== STAGING PREFLIGHT ==="
 
-          bash scripts/deploy-staging.sh "$SHA" check
+          bash scripts/deploy-staging.sh "$SHA" check </dev/null
 
           echo "=== DEPLOY STAGING ==="
 
           STAGING_MIGRATIONS_APPROVED_SHA="$APPROVED_SHA" \
-            bash scripts/deploy-staging-run.sh "$SHA"
+            bash scripts/deploy-staging-run.sh "$SHA" </dev/null
 
           echo "=== VERIFY STAGING ==="
 
-          bash scripts/release/verify-deployed.sh staging "$SHA"
+          bash scripts/release/verify-deployed.sh staging "$SHA" </dev/null
 
           echo "AUTOMATED_STAGING_DEPLOY=SUCCESS"
           REMOTE
+
+          grep -qx 'AUTOMATED_STAGING_DEPLOY=SUCCESS' \
+            "$RUNNER_TEMP/staging-deploy.log"
 
 
       - name: Checkout verified release tests
@@ -224,10 +227,32 @@ jobs:
         env:
           VPS_USER: ${{ secrets.VPS_USER }}
           STAGING_BASE_URL: http://127.0.0.1:18080
+          TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
         run: |
           set -Eeuo pipefail
 
           test -n "$VPS_USER"
+
+
+          [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
+
+          verify_staging_release() {
+            ssh -n \
+              -i "$HOME/.ssh/foodesk_staging" \
+              -o BatchMode=yes \
+              -o StrictHostKeyChecking=yes \
+              -o UserKnownHostsFile="$HOME/.ssh/known_hosts" \
+              -o ConnectTimeout=15 \
+              -o ServerAliveInterval=10 \
+              -o ServerAliveCountMax=3 \
+              "$VPS_USER@100.124.173.20" \
+              bash /opt/food/scripts/release/verify-deployed.sh \
+              staging "$TARGET_SHA"
+          }
+
+          echo "=== VERIFY RELEASE BEFORE BROWSER TESTS ==="
+
+          verify_staging_release
 
           ssh -NT \
             -i "$HOME/.ssh/foodesk_staging" \
@@ -266,6 +291,10 @@ jobs:
 
           "$RUNNER_TEMP/foodesk-browser/bin/python" \
             scripts/browser/staging-smoke.py
+
+          echo "=== VERIFY RELEASE AFTER BROWSER TESTS ==="
+
+          verify_staging_release
 
           echo "BROWSER_RELEASE_GATE=PASSED"
 
@@ -395,15 +424,15 @@ jobs:
           test "$(git rev-parse HEAD)" = "$SHA"
           test -z "$(git status --porcelain)"
 
-          bash scripts/release/verify-deployed.sh staging "$SHA"
+          bash scripts/release/verify-deployed.sh staging "$SHA" </dev/null
 
-          bash scripts/release/load-release.sh "$SHA" check
+          bash scripts/release/load-release.sh "$SHA" check </dev/null
 
           DEPLOY_PREFLIGHT=1 \
           DEPLOY_DRY_RUN=1 \
           IMAGE_SOURCE=registry \
           ALLOW_PRODUCTION_DEPLOY=false \
-            bash scripts/deploy-ghcr.sh "$SHA"
+            bash scripts/deploy-ghcr.sh "$SHA" </dev/null
 
           REMOTE
 
@@ -592,7 +621,7 @@ jobs:
             -o ServerAliveInterval=10 \
             -o ServerAliveCountMax=3 \
             "$VPS_USER@100.124.173.20" \
-            bash -se -- "$TARGET_SHA" "$APPROVED_SHA" <<'REMOTE'
+            bash -se -- "$TARGET_SHA" "$APPROVED_SHA" <<'REMOTE' | tee "$RUNNER_TEMP/production-deploy.log"
           set -Eeuo pipefail
 
           SHA="$1"
@@ -636,13 +665,13 @@ jobs:
 
           echo "=== VERIFY RELEASE AUTHORIZATION ==="
 
-          python3 scripts/release/verify-ci.py "$SHA"
+          python3 scripts/release/verify-ci.py "$SHA" </dev/null
 
-          bash scripts/release/load-release.sh "$SHA" check
+          bash scripts/release/load-release.sh "$SHA" check </dev/null
 
           echo "=== VERIFY STAGING RELEASE ==="
 
-          bash scripts/release/verify-deployed.sh staging "$SHA"
+          bash scripts/release/verify-deployed.sh staging "$SHA" </dev/null
 
 
           if [[ "$APPROVED_SHA" != none ]]; then
@@ -679,11 +708,14 @@ jobs:
           IMAGE_SOURCE=registry \
           DEPLOY_PREFLIGHT=0 \
           DEPLOY_DRY_RUN=0 \
-            bash scripts/deploy-ghcr.sh "$SHA"
+            bash scripts/deploy-ghcr.sh "$SHA" </dev/null
 
           echo "=== VERIFY PRODUCTION RELEASE ==="
 
-          bash scripts/release/verify-deployed.sh production "$SHA"
+          bash scripts/release/verify-deployed.sh production "$SHA" </dev/null
 
           echo "AUTOMATED_PRODUCTION_DEPLOY=SUCCESS"
           REMOTE
+
+          grep -qx 'AUTOMATED_PRODUCTION_DEPLOY=SUCCESS' \
+            "$RUNNER_TEMP/production-deploy.log"
