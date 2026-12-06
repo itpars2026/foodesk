@@ -95,7 +95,7 @@ class WalletTests(TestCase):
             user=user or self.user,
         )
         with patch(
-            'food.wallet.timezone.localdate',
+            'food.selectors.wallet.timezone.localdate',
             return_value=today,
         ):
             return current_month_wallet(queryset)
@@ -213,7 +213,7 @@ class WalletTests(TestCase):
         url = reverse('reservation-wallet-summary')
 
         with patch(
-            'food.wallet.timezone.localdate',
+            'food.selectors.wallet.timezone.localdate',
             return_value=gregorian(1405, 8, 1),
         ):
             response = self.client.get(url)

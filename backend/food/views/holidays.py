@@ -13,8 +13,13 @@ from core.permissions import (
     HasChangedInitialPassword,
     IsHRFoodOrSuperAdmin,
 )
-from food.models import Holiday, Reservation
+from food.models import Holiday
 from food.paginations import HolidayPagination
+from food.selectors.holidays import (
+    holiday_list,
+    holiday_preview_reservations,
+    holiday_restore_items,
+)
 from food.serializers.holidays import (
     HolidayCancelOutputSerializer,
     HolidayCancelPreviewSerializer,
@@ -75,15 +80,7 @@ class HolidayActionsMixin:
             if holiday_status not in ('all', 'active', 'cancelled'):
                 raise ValidationError({'status': 'وضعیت تعطیلی نامعتبر است.'})
 
-            queryset = Holiday.objects.select_related(
-                'created_by',
-                'cancelled_by',
-            ).order_by('-date', '-pk')
-
-            if holiday_status == 'active':
-                queryset = queryset.filter(is_active=True)
-            elif holiday_status == 'cancelled':
-                queryset = queryset.filter(is_active=False)
+            queryset = holiday_list(holiday_status)
 
             paginator = HolidayPagination()
             page = paginator.paginate_queryset(queryset, request)
@@ -148,10 +145,7 @@ class HolidayActionsMixin:
         date_serializer.is_valid(raise_exception=True)
         day = date_serializer.validated_data['date']
 
-        reservations = Reservation.objects.filter(
-            menu__date=day,
-            status=Reservation.Status.RESERVED,
-        ).select_related('menu__food')
+        reservations = holiday_preview_reservations(day)
 
         return Response(
             {
@@ -176,8 +170,6 @@ class HolidayActionsMixin:
         from django.shortcuts import get_object_or_404
         from django.utils import timezone
 
-        from food.models import ReservationItem
-
         holiday = get_object_or_404(Holiday, pk=holiday_id)
 
         if not holiday.is_active:
@@ -186,17 +178,7 @@ class HolidayActionsMixin:
         if holiday.date >= timezone.localdate():
             raise ValidationError('لغو تعطیلی فقط برای تاریخ‌های گذشته مجاز است.')
 
-        items = (
-            ReservationItem.objects.filter(
-                reservation__menu__date=holiday.date,
-                reservation__status=Reservation.Status.CANCELLED,
-                is_current=True,
-                is_cancelled=True,
-                cancelled_by_holiday_id=holiday.pk,
-            )
-            .select_related('reservation')
-            .prefetch_related('side_items', 'drink_items')
-        )
+        items = holiday_restore_items(holiday)
 
         reservation_count = 0
         user_ids = set()
