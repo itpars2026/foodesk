@@ -2,79 +2,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from core.models import CustomUser, Notification, NotificationRecipient
-from core.validators import (
-    validate_manual_notification,
-    validate_notification_expiration,
-    validate_notification_recipients,
-    validate_notification_target_roles,
-    validate_system_notification_payload,
-)
-
-
-def get_notification(notification_id: int) -> Notification:
-    return Notification.objects.select_for_update().get(pk=notification_id)
-
-
-def create_recipients(notification: Notification, users) -> None:
-    NotificationRecipient.objects.bulk_create(
-        (
-            NotificationRecipient(
-                notification=notification,
-                user_id=user_id,
-            )
-            for user_id in users.values_list('pk', flat=True)
-        ),
-        ignore_conflicts=True,
-        batch_size=500,
-    )
-
-
-@transaction.atomic
-def publish_manual_notification(notification_id: int) -> int:
-    notification = get_notification(notification_id)
-
-    # Guard clauses
-    validate_manual_notification(notification.source)
-    validate_notification_expiration(notification.expires_at)
-    validate_notification_target_roles(
-        send_to_all=notification.send_to_all,
-        has_target_roles=notification.target_roles.exists(),
-    )
-
-    users = CustomUser.objects.filter(is_active=True)
-
-    if not notification.send_to_all:
-        group_ids = notification.target_roles.values_list('group_id', flat=True)
-        users = users.filter(groups__id__in=group_ids).distinct()
-
-    user_count = users.count()
-    validate_notification_recipients(user_count > 0)
-
-    # Happy path
-    create_recipients(notification, users)
-
-    if not notification.is_active:
-        notification.is_active = True
-        notification.save(
-            update_fields=['is_active', 'datetime_modified'],
-        )
-
-    return user_count
-
-
-@transaction.atomic
-def deactivate_notification(notification_id: int) -> None:
-    notification = get_notification(notification_id)
-
-    # Guard clauses
-    validate_manual_notification(notification.source)
-
-    if not notification.is_active:
-        return
-
-    # Happy path
-    notification.is_active = False
-    notification.save(update_fields=['is_active', 'datetime_modified'])
+from core.notifications.recipients import create_recipients
+from core.validators import validate_system_notification_payload
 
 
 @transaction.atomic

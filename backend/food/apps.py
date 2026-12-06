@@ -6,4 +6,5 @@ class FoodConfig(AppConfig):
     name = 'food'
 
     def ready(self):
-        from . import notification_handlers, receivers  # noqa: F401
+        from . import receivers  # noqa: F401
+        from .notifications import holidays  # noqa: F401

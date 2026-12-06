@@ -17,7 +17,7 @@ from core.models import (
     Profile,
     SiteSettings,
 )
-from core.notifications import deactivate_notification, publish_manual_notification
+from core.notifications.manual import deactivate_notification, publish_manual_notification
 from core.roles import ROLE_NAMES
 
 
