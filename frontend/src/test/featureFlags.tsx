@@ -1,5 +1,5 @@
 import type { ReactElement } from 'react'
-import { render } from '@testing-library/react'
+import { renderWithQueryClient } from './queryClient'
 import { HttpResponse, http } from 'msw'
 
 import { BrandingProvider } from '../app/branding'
@@ -23,7 +23,7 @@ export function mockSubsidyFeature(enabled: boolean) {
 }
 
 export function renderWithBranding(element: ReactElement) {
-  return render(
+  return renderWithQueryClient(
     <BrandingProvider>
       {element}
     </BrandingProvider>,

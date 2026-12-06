@@ -7,6 +7,7 @@ import {
   useNavigate,
 } from 'react-router'
 
+import { SessionQueryProvider } from './app/sessionQueryProvider'
 import type { Page } from './app/navigation'
 import { canSeeReport, canAccessCatalog } from './app/permissions'
 import { ApiError, SESSION_EXPIRED_EVENT } from './api/client'
@@ -354,54 +355,56 @@ export default function App() {
   }
 
   return (
-    <MainShell
-      user={user}
-      page={currentPage}
-      onNavigate={(page) => navigate(routeFor(page))}
-      onLogout={handleLogout}
-    >
-      {logoutError && (
-        <p
-          role="alert"
-          className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"
-        >
-          {logoutError}
-        </p>
-      )}
-      <Suspense
-        fallback={
-          <div
-            role="status"
-            aria-live="polite"
-            className="grid min-h-[220px] place-items-center rounded-xl border border-line bg-surface p-6 text-sm text-muted"
-          >
-            در حال بارگذاری صفحه…
-          </div>
-        }
+    <SessionQueryProvider userId={user.id}>
+      <MainShell
+        user={user}
+        page={currentPage}
+        onNavigate={(page) => navigate(routeFor(page))}
+        onLogout={handleLogout}
       >
-        <Routes>
-        <Route path="/reservations" element={<WeekPage />} />
-        <Route path="/history" element={<HistoryPage />} />
-        <Route path="/profile" element={<ProfilePage />} />
-        <Route path="/management/groups" element={<GroupsPage />} />
-        <Route
-          path="/reports"
-          element={<ReportPage />}
-        />
-        <Route
-          path="/catalog"
-          element={<CatalogPage user={user} />}
-        />
-        <Route
-          path="/menus"
-          element={<Navigate to="/catalog" replace />}
-        />
-        <Route
-          path="*"
-          element={<Navigate to="/reservations" replace />}
-        />
-        </Routes>
-      </Suspense>
-    </MainShell>
+        {logoutError && (
+          <p
+            role="alert"
+            className="mb-4 rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-800"
+          >
+            {logoutError}
+          </p>
+        )}
+        <Suspense
+          fallback={
+            <div
+              role="status"
+              aria-live="polite"
+              className="grid min-h-[220px] place-items-center rounded-xl border border-line bg-surface p-6 text-sm text-muted"
+            >
+              در حال بارگذاری صفحه…
+            </div>
+          }
+        >
+          <Routes>
+          <Route path="/reservations" element={<WeekPage />} />
+          <Route path="/history" element={<HistoryPage />} />
+          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/management/groups" element={<GroupsPage />} />
+          <Route
+            path="/reports"
+            element={<ReportPage />}
+          />
+          <Route
+            path="/catalog"
+            element={<CatalogPage user={user} />}
+          />
+          <Route
+            path="/menus"
+            element={<Navigate to="/catalog" replace />}
+          />
+          <Route
+            path="*"
+            element={<Navigate to="/reservations" replace />}
+          />
+          </Routes>
+        </Suspense>
+      </MainShell>
+    </SessionQueryProvider>
   )
 }
