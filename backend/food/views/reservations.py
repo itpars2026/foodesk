@@ -15,14 +15,17 @@ from core.permissions import (
 )
 from food.history_excel import export_full_history
 from food.models import Reservation
+from food.selectors.holidays import weekly_holidays
+from food.selectors.menus import weekly_menus
+from food.selectors.reservations import user_reservations
+from food.selectors.wallet import current_month_wallet
 from food.serializers import (
     ReservationBatchInputSerializer,
     ReservationRevisionInputSerializer,
     ReservationSerializer,
     WeeklyMenuSerializer,
 )
-from food.services import create_reservations, revise_reservation, weekly_menus
-from food.wallet import current_month_wallet
+from food.services import create_reservations, revise_reservation
 
 
 class ReservationViewSet(viewsets.ModelViewSet):
@@ -32,16 +35,7 @@ class ReservationViewSet(viewsets.ModelViewSet):
     serializer_class = ReservationSerializer
 
     def get_queryset(self):
-        return (
-            Reservation.objects.filter(user=self.request.user)
-            .select_related('menu__food', 'menu__category', 'user')
-            .prefetch_related(
-                'items__side',
-                'items__drink',
-                'items__side_items__side',
-                'items__drink_items__drink',
-            )
-        )
+        return user_reservations(self.request.user)
 
     def create(self, request, *args, **kwargs):
         input_serializer = ReservationBatchInputSerializer(data=request.data)
@@ -77,7 +71,7 @@ class ReservationViewSet(viewsets.ModelViewSet):
             raise Http404
 
         from core.models import Profile
-        from food.history_subsidy import history_subsidy_statuses
+        from food.selectors.history import history_subsidy_statuses
 
         profile = Profile.objects.filter(user=request.user).first()
 
@@ -123,22 +117,12 @@ class ReservationViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'], url_path='weekly-holidays')
     def weekly_holidays(self, request):
-        from datetime import timedelta
-
-        from food.models import Holiday
-
         start_date = parse_date(request.query_params.get('start', ''))
 
         if start_date is None:
             raise ValidationError({'start': 'تاریخ شروع هفته با قالب YYYY-MM-DD الزامی است.'})
 
-        end_date = start_date + timedelta(days=5)
-
-        holidays = (
-            Holiday.objects.filter(date__range=(start_date, end_date), is_active=True)
-            .order_by('date')
-            .values('date', 'description')
-        )
+        holidays = weekly_holidays(start_date)
 
         return Response(
             [
