@@ -131,7 +131,7 @@ class HolidayManagementAPITests(TestCase):
         )
 
         with patch(
-            'food.services._local_now',
+            'food.services.deadlines._local_now',
             return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
         ):
             cancellation = client.post(
@@ -374,7 +374,7 @@ class HolidayManagementAPITests(TestCase):
         self.assertEqual(reservation.items.count(), 2)
 
         with patch(
-            'food.services._local_now',
+            'food.services.deadlines._local_now',
             return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
         ):
             restored_count = restore_reservations_for_cancelled_holiday(
@@ -711,7 +711,7 @@ class HolidayManagementAPITests(TestCase):
         client.force_authenticate(user=self.hr)
 
         with patch(
-            'food.services._local_now',
+            'food.services.deadlines._local_now',
             return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
         ):
             response = client.post(
@@ -761,7 +761,7 @@ class HolidayManagementAPITests(TestCase):
 
         with (
             patch(
-                'food.services._local_now',
+                'food.services.deadlines._local_now',
                 return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
             ),
             self.captureOnCommitCallbacks(execute=True),
@@ -1130,7 +1130,7 @@ class HolidayManagementAPITests(TestCase):
         first_id = first.data['id']
 
         with patch(
-            'food.services._local_now',
+            'food.services.deadlines._local_now',
             return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
         ):
             cancelled = client.post(

@@ -67,11 +67,11 @@ class WorkingDayDeadlineTests(TestCase):
         before = self.local_datetime(datetime(2026, 11, 26, 9, 59))
         exact = self.local_datetime(datetime(2026, 11, 26, 10, 0))
 
-        with patch('food.services._local_now', return_value=before):
+        with patch('food.services.deadlines._local_now', return_value=before):
             self.assertTrue(is_reservation_window_open(menu, 10))
             validate_reservation_window(menu, 10)
 
-        with patch('food.services._local_now', return_value=exact):
+        with patch('food.services.deadlines._local_now', return_value=exact):
             self.assertFalse(is_reservation_window_open(menu, 10))
             with self.assertRaises(ValidationError):
                 validate_reservation_window(menu, 10)
