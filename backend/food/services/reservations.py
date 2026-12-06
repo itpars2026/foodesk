@@ -1,19 +1,10 @@
 from rest_framework.exceptions import ValidationError
 
-from django.core.files.base import ContentFile
 from django.db import transaction
-from django.utils import timezone
-
-from datetime import datetime, time, timedelta
-from io import BytesIO
-from uuid import uuid4
-
-from PIL import Image, ImageOps, UnidentifiedImageError
 
 from core.models import Building
 from food.models import (
     Drink,
-    Holiday,
     Menu,
     MenuStatus,
     Reservation,
@@ -22,7 +13,8 @@ from food.models import (
     ReservationSideItem,
     Side,
 )
-from food.validators import validate_catalog_image
+from food.services.deadlines import validate_reservation_window
+from food.services.pricing import ReservationPricing
 
 
 def validate_reservation_building(building: Building | None) -> Building:
@@ -36,69 +28,6 @@ def validate_reservation_building(building: Building | None) -> Building:
         raise ValidationError({'building': 'ساختمان انتخاب‌شده فعال یا معتبر نیست.'})
 
     return building
-
-
-def _local_now():
-    return timezone.localtime(timezone.now(), timezone.get_default_timezone())
-
-
-def is_working_day(day) -> bool:
-    # Friday = 4 in Python's weekday numbering.
-    if day.weekday() == 4:
-        return False
-    return not Holiday.objects.filter(date=day, is_active=True).exists()
-
-
-def reservation_deadline(menu: Menu, cutoff_hour: int) -> datetime:
-    deadline_date = menu.date - timedelta(days=1)
-
-    while not is_working_day(deadline_date):
-        deadline_date -= timedelta(days=1)
-
-    return timezone.make_aware(
-        datetime.combine(deadline_date, time(hour=cutoff_hour)),
-        timezone.get_default_timezone(),
-    )
-
-
-def is_reservation_window_open(menu: Menu, cutoff_hour: int) -> bool:
-    if not is_working_day(menu.date):
-        return False
-
-    now = _local_now()
-    return menu.date >= now.date() and now < reservation_deadline(menu, cutoff_hour)
-
-
-def validate_reservation_window(menu: Menu, cutoff_hour: int) -> None:
-    now = _local_now()
-
-    if not is_working_day(menu.date):
-        raise ValidationError({'menu': 'این روز تعطیل است و امکان رزرو غذا وجود ندارد.'})
-
-    if menu.date < now.date():
-        raise ValidationError({'menu': 'رزرو برای روزهای گذشته امکان‌پذیر نیست.'})
-    if now >= reservation_deadline(menu, cutoff_hour):
-        raise ValidationError({'menu': 'مهلت رزرو این روز به پایان رسیده است.'})
-
-
-class ReservationPricing:
-    """Manage current catalog prices and historical snapshots."""
-
-    @staticmethod
-    def current(menu: Menu, side: Side | None, drink: Drink | None) -> dict:
-        return {
-            'food_price': menu.food.total_price,
-            'side_price': side.price if side else 0,
-            'drink_price': drink.price if drink else 0,
-        }
-
-    @staticmethod
-    def snapshot(previous: ReservationItem) -> dict:
-        return {
-            'food_price': previous.food_price,
-            'side_price': previous.side_price,
-            'drink_price': previous.drink_price,
-        }
 
 
 class ReservationService:
@@ -318,55 +247,6 @@ class ReservationService:
         return reservation
 
 
-@transaction.atomic
-def cancel_reservations_for_holiday(day, *, holiday_id: int) -> int:
-    """Cancel every active reservation for a closed day."""
-
-    menu_ids = list(Menu.objects.select_for_update().filter(date=day).order_by('pk').values_list('pk', flat=True))
-
-    reservations = (
-        Reservation.objects.select_for_update()
-        .filter(
-            menu_id__in=menu_ids,
-            status=Reservation.Status.RESERVED,
-        )
-        .order_by('pk')
-    )
-
-    cancelled_count = 0
-
-    for reservation in reservations:
-        previous = reservation.items.select_for_update().filter(is_current=True).first()
-
-        if previous is None:
-            raise ValidationError(f'رزرو {reservation.pk} فاقد نسخه جاری است.')
-
-        if previous.is_cancelled:
-            raise ValidationError(f'وضعیت رزرو {reservation.pk} ناسازگار است.')
-
-        ReservationService._create_revision(
-            reservation,
-            {
-                'building': previous.building,
-                'building_number_snapshot': previous.building_number_snapshot,
-                'food_quantity': previous.food_quantity,
-                'side': previous.side,
-                'side_quantity': previous.side_quantity,
-                'drink': previous.drink,
-                'drink_quantity': previous.drink_quantity,
-            },
-            cancelled=True,
-            holiday_id=holiday_id,
-        )
-
-        reservation.status = Reservation.Status.CANCELLED
-        reservation.save(update_fields=('status', 'datetime_modified'))
-
-        cancelled_count += 1
-
-    return cancelled_count
-
-
 def create_reservations(user, rows: list[dict], *, cutoff_hour: int) -> list[Reservation]:
     return ReservationService.create(user, rows, cutoff_hour=cutoff_hour)
 
@@ -380,171 +260,3 @@ def revise_reservation(
         cancelled=cancelled,
         cutoff_hour=cutoff_hour,
     )
-
-
-def weekly_menus(user, start_date):
-    from django.db.models import OuterRef, Subquery
-
-    from food.models import Holiday
-
-    end_date = start_date + timedelta(days=6)
-
-    active_holidays = Holiday.objects.filter(
-        date=OuterRef('date'),
-        is_active=True,
-    )
-
-    return (
-        Menu.objects.filter(date__range=(start_date, end_date))
-        .annotate(active_holiday_description=Subquery(active_holidays.values('description')[:1]))
-        .select_related('food', 'category')
-        .prefetch_related(
-            'reservations__items',
-        )
-        .order_by('date', 'category__sort_order', 'category_id')
-    )
-
-
-def prepare_catalog_image(uploaded_file) -> ContentFile:
-    """Validate and convert a catalog image to WebP."""
-
-    validate_catalog_image(uploaded_file)
-
-    try:
-        uploaded_file.seek(0)
-
-        with Image.open(uploaded_file) as image:
-            image.load()
-            processed = ImageOps.exif_transpose(image)
-
-            if processed.mode not in ('RGB', 'RGBA'):
-                processed = processed.convert('RGBA')
-
-            output = BytesIO()
-            processed.save(output, format='WEBP', quality=85, method=6)
-
-        return ContentFile(output.getvalue(), name=f'{uuid4().hex}.webp')
-
-    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError) as exc:
-        raise ValidationError({'image': 'فایل تصویر معتبر یا قابل پردازش نیست.'}) from exc
-
-
-@transaction.atomic
-def restore_reservations_for_cancelled_holiday(
-    holiday_id: int,
-    *,
-    cancelled_by,
-) -> int:
-    """Deactivate a past holiday and restore only its auto-cancelled reservations."""
-    from food.models import (
-        Holiday,
-        ReservationDrinkItem,
-        ReservationSideItem,
-    )
-
-    holiday = Holiday.objects.select_for_update().get(pk=holiday_id)
-
-    if not holiday.is_active:
-        raise ValidationError('این تعطیلی قبلاً لغو شده است.')
-
-    if holiday.date >= _local_now().date():
-        raise ValidationError('لغو تعطیلی فقط برای تاریخ‌های گذشته مجاز است.')
-
-    menu_ids = list(
-        Menu.objects.select_for_update().filter(date=holiday.date).order_by('pk').values_list('pk', flat=True)
-    )
-
-    reservations = (
-        Reservation.objects.select_for_update()
-        .filter(
-            menu_id__in=menu_ids,
-            status=Reservation.Status.CANCELLED,
-        )
-        .order_by('pk')
-    )
-
-    restored_count = 0
-
-    for reservation in reservations:
-        previous = reservation.items.select_for_update().filter(is_current=True).first()
-
-        if previous is None:
-            raise ValidationError(f'رزرو {reservation.pk} فاقد نسخه جاری است.')
-
-        if not previous.is_cancelled or previous.cancelled_by_holiday_id != holiday.pk:
-            continue
-
-        side_rows = list(previous.side_items.values('side_id', 'quantity', 'unit_price'))
-        drink_rows = list(previous.drink_items.values('drink_id', 'quantity', 'unit_price'))
-
-        previous.is_current = False
-        previous.save(update_fields=('is_current', 'datetime_modified'))
-
-        restored = ReservationItem.objects.create(
-            reservation=reservation,
-            building_id=previous.building_id,
-            building_number_snapshot=previous.building_number_snapshot,
-            side_id=previous.side_id,
-            drink_id=previous.drink_id,
-            food_price=previous.food_price,
-            side_price=previous.side_price,
-            drink_price=previous.drink_price,
-            food_quantity=previous.food_quantity,
-            side_quantity=previous.side_quantity,
-            drink_quantity=previous.drink_quantity,
-            is_current=True,
-            is_cancelled=False,
-        )
-
-        ReservationSideItem.objects.bulk_create(
-            [
-                ReservationSideItem(
-                    reservation_item=restored,
-                    side_id=row['side_id'],
-                    quantity=row['quantity'],
-                    unit_price=row['unit_price'],
-                )
-                for row in side_rows
-            ]
-        )
-
-        ReservationDrinkItem.objects.bulk_create(
-            [
-                ReservationDrinkItem(
-                    reservation_item=restored,
-                    drink_id=row['drink_id'],
-                    quantity=row['quantity'],
-                    unit_price=row['unit_price'],
-                )
-                for row in drink_rows
-            ]
-        )
-
-        reservation.status = Reservation.Status.RESERVED
-        reservation.save(update_fields=('status', 'datetime_modified'))
-
-        restored_count += 1
-
-    Holiday.objects.filter(pk=holiday.pk, is_active=True).update(
-        is_active=False,
-        cancelled_by=cancelled_by,
-        cancelled_at=timezone.now(),
-        datetime_modified=timezone.now(),
-    )
-
-    from food.jalali import format_jalali_date
-    from food.signals import holiday_deleted
-
-    holiday_id_for_event = holiday.pk
-    date_label = format_jalali_date(holiday.date)
-
-    def publish_cancellation():
-        holiday_deleted.send(
-            sender=Holiday,
-            holiday_id=holiday_id_for_event,
-            date_label=date_label,
-        )
-
-    transaction.on_commit(publish_cancellation)
-
-    return restored_count

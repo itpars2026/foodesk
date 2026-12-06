@@ -762,7 +762,7 @@ class ReservationAPITests(TestCase):
             tzinfo=timezone.get_default_timezone(),
         )
 
-        with patch('food.services._local_now', return_value=cutoff):
+        with patch('food.services.deadlines._local_now', return_value=cutoff):
             response = self.client.post(
                 reverse('reservation-list'),
                 {
@@ -808,7 +808,7 @@ class ReservationAPITests(TestCase):
 
                 with (
                     override_settings(RESERVATION_CUTOFF_HOUR=cutoff_hour),
-                    patch('food.services._local_now', return_value=current),
+                    patch('food.services.deadlines._local_now', return_value=current),
                 ):
                     self.assertEqual(
                         serializer.get_can_reserve(self.menu),
@@ -832,7 +832,7 @@ class ReservationAPITests(TestCase):
             tzinfo=timezone.get_default_timezone(),
         )
 
-        with patch('food.services._local_now', return_value=current):
+        with patch('food.services.deadlines._local_now', return_value=current):
             response = self.client.post(
                 reverse('reservation-list'),
                 {
@@ -861,7 +861,7 @@ class ReservationAPITests(TestCase):
             tzinfo=timezone.get_default_timezone(),
         )
 
-        with patch('food.services._local_now', return_value=current):
+        with patch('food.services.deadlines._local_now', return_value=current):
             response = self.client.post(
                 reverse('reservation-list'),
                 {
@@ -1175,7 +1175,7 @@ class ReservationAPITests(TestCase):
             tzinfo=timezone.get_default_timezone(),
         )
 
-        with patch('food.services._local_now', return_value=local_time):
+        with patch('food.services.deadlines._local_now', return_value=local_time):
             response = self.client.patch(
                 reverse('reservation-detail', kwargs={'pk': reservation_id}),
                 {'food_quantity': 1},

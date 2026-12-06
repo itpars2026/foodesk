@@ -128,7 +128,7 @@ class HolidayAutoCancelTests(TestCase):
         from food.services import restore_reservations_for_cancelled_holiday
 
         with patch(
-            'food.services._local_now',
+            'food.services.deadlines._local_now',
             return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
         ):
             return restore_reservations_for_cancelled_holiday(
@@ -347,7 +347,7 @@ class HolidayAutoCancelTests(TestCase):
 
         with (
             patch(
-                'food.services.ReservationItem.objects.create',
+                'food.services.holidays.ReservationItem.objects.create',
                 side_effect=fail_on_second_revision,
             ),
             self.assertRaises(RuntimeError),
@@ -403,11 +403,11 @@ class HolidayAutoCancelTests(TestCase):
 
         with (
             patch(
-                'food.services._local_now',
+                'food.services.deadlines._local_now',
                 return_value=datetime(2100, 1, 1, 12, tzinfo=UTC),
             ),
             patch(
-                'food.services.ReservationItem.objects.create',
+                'food.services.holidays.ReservationItem.objects.create',
                 side_effect=RuntimeError('Simulated database failure'),
             ),
             self.captureOnCommitCallbacks(execute=True) as callbacks,
