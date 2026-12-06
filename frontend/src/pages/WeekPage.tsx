@@ -4,109 +4,51 @@ import {
   Plus,
   RefreshCw,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState } from 'react'
 
-import { api, RESERVATIONS_CHANGED_EVENT } from '../api/client'
-import type { CatalogItem, MenuCategory, WeeklyMenu } from '../api/types'
+import type { WeeklyMenu } from '../api/types'
 import EmptyState from '../components/ui/EmptyState'
 import ErrorMessage from '../components/ui/ErrorMessage'
 import WeekSkeleton from '../components/ui/WeekSkeleton'
 import ReservationDialog from '../components/reservations/ReservationDialog'
 import { buttonClass, iconButtonClass } from '../components/ui/buttonStyles'
 import { addDays, dateToIso, formatDate, formatWeekday, getWeekStart } from '../utils/date'
-import { getApiMessage } from '../utils/errors'
+import {
+  useWeeklyReservations,
+} from '../features/reservations/useWeeklyReservations'
+import type {
+  WeeklyHoliday,
+} from '../features/reservations/queries'
 import { formatMoney, formatNumber } from '../utils/format'
 
-type WeeklyHoliday = {
-  date: string
-  description: string
-}
+
 
 export default function WeekPage() {
   const [weekStart, setWeekStart] = useState(() => getWeekStart(new Date()))
-  const [menus, setMenus] = useState<WeeklyMenu[]>([])
-  const [holidays, setHolidays] = useState<WeeklyHoliday[]>([])
-  const [categories, setCategories] = useState<MenuCategory[]>([])
-  const [activeCategory, setActiveCategory] = useState('')
-  const [sides, setSides] = useState<CatalogItem[]>([])
-  const [drinks, setDrinks] = useState<CatalogItem[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const [preferredCategory, setPreferredCategory] = useState('')
   const [editor, setEditor] = useState<WeeklyMenu | null>(null)
   const [filter, setFilter] = useState<'all' | 'reserved' | 'open'>('all')
 
   const startIso = dateToIso(weekStart)
-  const requestId = useRef(0)
 
-  const fetchWeek = useCallback(async (id: number, week: string) => {
-    try {
-      const [weekMenus, weekHolidays, sideItems, drinkItems, availableCategories] = await Promise.all([
-        api<WeeklyMenu[]>(`/reservations/weekly?start=${week}`),
-        api<WeeklyHoliday[]>(`/reservations/weekly-holidays?start=${week}`),
-        api<CatalogItem[]>('/sides'),
-        api<CatalogItem[]>('/drinks'),
-        api<MenuCategory[]>('/menu-categories'),
-      ])
+  const {
+    menus,
+    holidays,
+    categories,
+    sides,
+    drinks,
+    loading,
+    error,
+    refreshAll: load,
+  } = useWeeklyReservations(startIso)
 
-      if (id !== requestId.current) return
+  const activeCategory = categories.some(
+    (category) => category.slug === preferredCategory,
+  )
+    ? preferredCategory
+    : (categories[0]?.slug ?? '')
 
-      setMenus(weekMenus)
-      setHolidays(weekHolidays)
-      setCategories(availableCategories)
-      setActiveCategory((current) =>
-        availableCategories.some((category) => category.slug === current)
-          ? current
-          : (availableCategories[0]?.slug ?? ''),
-      )
-      setSides(sideItems)
-      setDrinks(drinkItems)
-    } catch (loadError) {
-      if (id !== requestId.current) return
-      setError(getApiMessage(loadError))
-    } finally {
-      if (id === requestId.current) {
-        setLoading(false)
-      }
-    }
-  }, [])
 
-  const load = useCallback(async () => {
-    const id = ++requestId.current
-    setLoading(true)
-    setError('')
-    await fetchWeek(id, startIso)
-  }, [fetchWeek, startIso])
-
-  useEffect(() => {
-    const id = ++requestId.current
-
-    void fetchWeek(id, startIso)
-
-    return () => {
-      // Invalidate responses from the week that is being left.
-      if (requestId.current === id) {
-        requestId.current += 1
-      }
-    }
-  }, [fetchWeek, startIso])
-
-  useEffect(() => {
-    const refreshReservations = () => {
-      void load()
-    }
-
-    window.addEventListener(
-      RESERVATIONS_CHANGED_EVENT,
-      refreshReservations,
-    )
-
-    return () => {
-      window.removeEventListener(
-        RESERVATIONS_CHANGED_EVENT,
-        refreshReservations,
-      )
-    }
-  }, [load])
 
   const days = useMemo(() => Array.from({ length: 6 }, (_, index) => {
     const date = dateToIso(addDays(weekStart, index))
@@ -148,24 +90,15 @@ export default function WeekPage() {
       <div className="flex min-h-[58px] items-center justify-between gap-[14px] border-y border-line py-2 max-[680px]:flex-col-reverse max-[680px]:items-start max-[680px]:gap-[5px] max-[680px]:py-[10px]">
         <div className="flex items-center gap-[9px] max-[680px]:w-full max-[680px]:justify-between max-[680px]:gap-[3px]">
           <button aria-label="هفتهٔ قبل" className={`${iconButtonClass} max-[680px]:h-[34px] max-[680px]:w-[34px]`} onClick={() => {
-            setLoading(true)
-            setError('')
-            requestId.current += 1
             setWeekStart((value) => addDays(value, -7))
           }} type="button"><ChevronRight size={18} /></button>
           <strong className="whitespace-nowrap text-sm max-[680px]:text-xs">{formatDate(startIso, { weekday: undefined })} <span className="mx-1 font-normal text-muted">تا</span> {formatDate(dateToIso(addDays(weekStart, 5)), { weekday: undefined })}</strong>
           <button aria-label="هفتهٔ بعد" className={`${iconButtonClass} max-[680px]:h-[34px] max-[680px]:w-[34px]`} onClick={() => {
-            setLoading(true)
-            setError('')
-            requestId.current += 1
             setWeekStart((value) => addDays(value, 7))
           }} type="button"><ChevronLeft size={18} /></button>
           <button className={buttonClass('primary', 'min-h-[36px] px-3 py-1.5 text-xs whitespace-nowrap max-[680px]:min-h-[34px] max-[680px]:px-2')} onClick={() => {
             const currentWeek = getWeekStart(new Date())
             if (dateToIso(currentWeek) === startIso) return
-            setLoading(true)
-            setError('')
-            requestId.current += 1
             setWeekStart(currentWeek)
           }} type="button">هفته جاری</button>
         </div>
@@ -195,7 +128,7 @@ export default function WeekPage() {
                 type="button"
                 role="tab"
                 aria-selected={isActive}
-                onClick={() => setActiveCategory(category.slug)}
+                onClick={() => setPreferredCategory(category.slug)}
                 className={`inline-flex min-h-10 items-center justify-center rounded-full border px-5 py-2 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#EF816E] ${
                   isActive
                     ? 'border-[#EF816E] bg-[#FCE8E3] text-[#C95443] dark:border-[#EF816E] dark:bg-[#EF816E]/20 dark:text-[#FFAA98]'
@@ -209,7 +142,7 @@ export default function WeekPage() {
         </div>
       )}
 
-      {loading ? <WeekSkeleton /> : visibleDays.length === 0 ? <EmptyState title="روزی با این فیلتر پیدا نشد" detail="فیلتر دیگری را انتخاب کن." /> : (
+      {loading ? <WeekSkeleton /> : error ? null : visibleDays.length === 0 ? <EmptyState title="روزی با این فیلتر پیدا نشد" detail="فیلتر دیگری را انتخاب کن." /> : (
         <div className="border-t border-line">
       {visibleDays.map(({ date, menu, holiday }, index) => (
             <DayRow
@@ -231,8 +164,9 @@ export default function WeekPage() {
           dayMenus={menus.filter((item) => item.date === editor.date)}
           sides={sides}
           drinks={drinks}
+          weekStart={startIso}
+          onPriceChanged={load}
           onClose={() => setEditor(null)}
-          onSaved={load}
         />
       )}
     </section>

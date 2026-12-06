@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import { RESERVATIONS_CHANGED_EVENT } from '../api/client'
 import { server } from '../test/server'
 import { addDays, dateToIso, getWeekStart } from '../utils/date'
+import { renderWithQueryClient } from '../test/queryClient'
 import WeekPage from './WeekPage'
 
 describe('WeekPage organizational holidays', () => {
@@ -32,7 +33,7 @@ describe('WeekPage organizational holidays', () => {
       http.get('*/api/v1/drinks', () => HttpResponse.json([])),
     )
 
-    render(<WeekPage />)
+    renderWithQueryClient(<WeekPage />)
 
     expect(
       await screen.findByText('تعطیلی سازمان — در این روز غذا توزیع نمی‌شود.')
@@ -78,7 +79,7 @@ describe('WeekPage organizational holidays', () => {
       http.get('*/api/v1/drinks', () => HttpResponse.json([])),
     )
 
-    render(<WeekPage />)
+    renderWithQueryClient(<WeekPage />)
 
     await waitFor(() => {
       expect(holidayRequests).toBe(1)

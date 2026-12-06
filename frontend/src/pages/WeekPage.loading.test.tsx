@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react'
+import { act, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { WeeklyMenu } from '../api/types'
 import { server } from '../test/server'
 import { addDays, dateToIso, getWeekStart } from '../utils/date'
+import { renderWithQueryClient } from '../test/queryClient'
 import WeekPage from './WeekPage'
 
 const weekStart = getWeekStart(new Date())
@@ -86,7 +87,7 @@ describe('WeekPage loading and request safety', () => {
       }),
     )
 
-    render(<WeekPage />)
+    renderWithQueryClient(<WeekPage />)
 
     expect(
       await screen.findByText('غذای هفته اول آزمایشی'),
@@ -146,7 +147,7 @@ describe('WeekPage loading and request safety', () => {
       ),
     )
 
-    render(<WeekPage />)
+    renderWithQueryClient(<WeekPage />)
 
     expect(
       screen.getByRole('status', {
@@ -210,7 +211,7 @@ describe('WeekPage loading and request safety', () => {
       }),
     )
 
-    render(<WeekPage />)
+    renderWithQueryClient(<WeekPage />)
 
     expect(
       await screen.findByText('غذای هفته اول'),
