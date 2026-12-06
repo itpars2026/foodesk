@@ -134,7 +134,9 @@ class SubsidyPreferenceApiTests(TestCase):
         year, month = current_and_next_jalali_month()[1]
         deadline = subsidy_deadline(year, month)
         before = deadline - timedelta(seconds=1)
-        with patch('core.subsidy.current_and_next_jalali_month', return_value=((year, month), (year, month))):
+        with patch(
+            'core.services.subsidies.current_and_next_jalali_month', return_value=((year, month), (year, month))
+        ):
             set_monthly_subsidy(self.profile, year, month, False, now=before)
             self.assertFalse(effective_subsidy(self.profile, year, month))
             from django.core.exceptions import ValidationError

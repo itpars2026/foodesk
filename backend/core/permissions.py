@@ -111,10 +111,10 @@ class IsCatalogReaderOrManager(BasePermission):
             return True
 
         # Preserve existing employee/viewer catalog read access.
-        if request.method in ('GET', 'HEAD', 'OPTIONS'):
-            return user.groups.filter(name__in=(EMPLOYEE_ROLE, VIEWER_ROLE)).exists()
-
-        return False
+        return (
+            request.method in ('GET', 'HEAD', 'OPTIONS')
+            and user.groups.filter(name__in=(EMPLOYEE_ROLE, VIEWER_ROLE)).exists()
+        )
 
 
 class IsSuperAdmin(BasePermission):
