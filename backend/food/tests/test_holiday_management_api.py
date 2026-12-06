@@ -952,7 +952,7 @@ class HolidayManagementAPITests(TestCase):
 
         with (
             patch(
-                'food.views.Holiday.objects.create',
+                'food.views.holidays.Holiday.objects.create',
                 side_effect=IntegrityError('Unrelated database constraint'),
             ),
             self.assertRaises(IntegrityError),
@@ -985,7 +985,7 @@ class HolidayManagementAPITests(TestCase):
         client.force_authenticate(user=self.hr)
 
         with patch(
-            'food.views.Holiday.objects.create',
+            'food.views.holidays.Holiday.objects.create',
             side_effect=database_error,
         ):
             response = client.post(
