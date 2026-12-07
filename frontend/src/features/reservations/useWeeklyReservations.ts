@@ -12,10 +12,8 @@ import type {
 import { queryKeys } from '../../app/queryKeys'
 import { getApiMessage } from '../../utils/errors'
 
-import {
-  reservationQueries,
-  reservationCatalogQueries,
-} from './queries'
+import { reservationQueries } from './queries'
+import { catalogQueries } from '../catalog/queries'
 import type { WeeklyHoliday } from './queries'
 
 const EMPTY_MENUS: WeeklyMenu[] = []
@@ -36,9 +34,9 @@ export function useWeeklyReservations(start: string) {
     queries: [
       reservationQueries.weekly(start),
       reservationQueries.holidays(start),
-      reservationCatalogQueries.sides(),
-      reservationCatalogQueries.drinks(),
-      reservationCatalogQueries.categories(),
+      catalogQueries.sides(),
+      catalogQueries.drinks(),
+      catalogQueries.categories(),
     ],
   })
 
@@ -57,7 +55,20 @@ export function useWeeklyReservations(start: string) {
       }),
 
       queryClient.refetchQueries({
-        queryKey: queryKeys.catalog.all,
+        queryKey: queryKeys.catalog.sides,
+        exact: true,
+        type: 'active',
+      }),
+
+      queryClient.refetchQueries({
+        queryKey: queryKeys.catalog.drinks,
+        exact: true,
+        type: 'active',
+      }),
+
+      queryClient.refetchQueries({
+        queryKey: queryKeys.catalog.categories,
+        exact: true,
         type: 'active',
       }),
     ])

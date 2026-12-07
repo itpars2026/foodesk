@@ -52,6 +52,7 @@ export const queryKeys = {
 
   catalog: {
     all: ['private', 'catalog'] as const,
+    foods: ['private', 'catalog', 'foods'] as const,
     sides: ['private', 'catalog', 'sides'] as const,
     drinks: ['private', 'catalog', 'drinks'] as const,
     categories: ['private', 'catalog', 'categories'] as const,

@@ -3,10 +3,16 @@ import CatalogInventory from '../features/catalog/CatalogInventory'
 import NotificationManagement from '../features/notifications/NotificationManagement'
 import HolidayManagement from '../features/holidays/HolidayManagement'
 import { RefreshCw } from 'lucide-react'
-import { useState, useEffect, useCallback, useRef } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { FormEvent } from 'react'
-import { api } from '../api/client'
-import type { CatalogItem, MenuCategory, User } from '../api/types'
+import { useQueryClient } from '@tanstack/react-query'
+import { useCatalogMutations } from '../features/catalog/mutations'
+import { useCatalogMutationLock } from '../features/catalog/useCatalogMutationLock'
+import { useSessionMutationScope } from '../app/sessionMutationScope'
+import { queryKeys } from '../app/queryKeys'
+import type { CatalogItem, User } from '../api/types'
+import { useCatalog } from '../features/catalog/useCatalog'
+import type { CatalogKind, CatalogOptionKind } from '../features/catalog/types'
 import { hasPermission } from '../app/permissions'
 import { buttonClass, iconButtonClass } from '../components/ui/buttonStyles'
 import { addDays, dateToIso } from '../utils/date'
@@ -15,12 +21,56 @@ import JalaliDatePicker from '../components/ui/JalaliDatePicker'
 import ErrorMessage from '../components/ui/ErrorMessage'
 import LoadingRows from '../components/ui/LoadingRows'
 
-type CatalogKind = 'foods' | 'sides' | 'drinks'
-
 export default function CatalogPage({ user }: { user: User }) {
-  const [foods, setFoods] = useState<(CatalogItem & { container_price: number; total_price: number })[]>([])
-  const [sides, setSides] = useState<CatalogItem[]>([])
-  const [drinks, setDrinks] = useState<CatalogItem[]>([])
+  const mutations = useCatalogMutations()
+  const queryClient = useQueryClient()
+  const scope = useSessionMutationScope()
+
+  const mountedRef = useRef(false)
+  const mutationLock = useCatalogMutationLock()
+
+  const submitting = mutationLock.busy
+
+  useEffect(() => {
+    mountedRef.current = true
+
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  function canUpdateUI() {
+    return mountedRef.current && scope.isActive()
+  }
+
+  function beginSubmission() {
+    if (!canUpdateUI()) return false
+
+    return mutationLock.acquire()
+  }
+
+  function checkCatalogRefresh(kind: CatalogKind) {
+    if (
+      queryClient.getQueryState(
+        queryKeys.catalog[kind],
+      )?.status === 'error'
+    ) {
+      setError(
+        'عملیات انجام شد، اما تازه‌سازی کاتالوگ ناموفق بود. لطفاً فهرست را دوباره تازه‌سازی کنید.',
+      )
+    }
+  }
+
+  const {
+    foods,
+    sides,
+    drinks,
+    categories,
+    loading,
+    refreshing,
+    error: catalogError,
+    refreshAll,
+  } = useCatalog()
   const [foodName, setFoodName] = useState('')
   const [foodPrice, setFoodPrice] = useState('')
   const [containerPrice, setContainerPrice] = useState('')
@@ -31,10 +81,21 @@ export default function CatalogPage({ user }: { user: User }) {
   const [itemImagePreview, setItemImagePreview] = useState<string | null>(null)
   const itemImageInputRef = useRef<HTMLInputElement>(null)
   const [menuDate, setMenuDate] = useState(dateToIso(addDays(new Date(), 1)))
-  const [selectedFood, setSelectedFood] = useState('')
-  const [categories, setCategories] = useState<MenuCategory[]>([])
-  const [menuCategory, setMenuCategory] = useState('')
-  const [kind, setKind] = useState<CatalogKind>('sides')
+  const [preferredFood, setSelectedFood] = useState('')
+  const [preferredCategory, setMenuCategory] = useState('')
+
+  const selectedFood = foods.some(
+    (food) => String(food.id) === preferredFood,
+  )
+    ? preferredFood
+    : String(foods[0]?.id ?? '')
+
+  const menuCategory = categories.some(
+    (category) => String(category.id) === preferredCategory,
+  )
+    ? preferredCategory
+    : String(categories[0]?.id ?? '')
+  const [kind, setKind] = useState<CatalogOptionKind>('sides')
 
   const canAddFood = hasPermission(user, 'food.add_food')
   const canAddMenu = hasPermission(user, 'food.add_menu')
@@ -42,7 +103,7 @@ export default function CatalogPage({ user }: { user: User }) {
   const canAddDrink = hasPermission(user, 'food.add_drink')
   const canAddAny = canAddFood || canAddMenu || canAddSide || canAddDrink
 
-  const selectedKind: CatalogKind =
+  const selectedKind: CatalogOptionKind =
     (kind === 'sides' && canAddSide) ||
     (kind === 'drinks' && canAddDrink)
       ? kind
@@ -52,7 +113,6 @@ export default function CatalogPage({ user }: { user: User }) {
   const [notice, setNotice] = useState('')
   const [editNotice, setEditNotice] = useState('')
   const [error, setError] = useState('')
-  const [loading, setLoading] = useState(true)
 
   useEffect(() => {
     return () => {
@@ -66,70 +126,16 @@ export default function CatalogPage({ user }: { user: User }) {
     }
   }, [itemImagePreview])
 
-  const loadCatalog = useCallback(async (silent = false) => {
-    if (!silent) setLoading(true)
+  async function loadCatalog() {
     setError('')
-    try {
-      const [foodRows, sideRows, drinkRows, categoriesRows] = await Promise.all([
-        api<(CatalogItem & { container_price: number; total_price: number })[]>('/foods'),
-        api<CatalogItem[]>('/sides'),
-        api<CatalogItem[]>('/drinks'),
-        api<MenuCategory[]>('/menu-categories'),
-      ])
-      setCategories(categoriesRows)
-      setMenuCategory((value) =>
-        categoriesRows.some((category) => String(category.id) === value)
-          ? value
-          : String(categoriesRows[0]?.id ?? ''),
-      )
-      setFoods(foodRows)
-      setSides(sideRows)
-      setDrinks(drinkRows)
-      setSelectedFood((value) => value || foodRows[0]?.id.toString() || '')
-    } catch (loadError) {
-      setError(getApiMessage(loadError))
-    } finally {
-      if (!silent) setLoading(false)
-    }
-  }, [])
-
-  useEffect(() => {
-    let active = true
-
-    Promise.all([
-      api<(CatalogItem & { container_price: number; total_price: number })[]>('/foods'),
-      api<CatalogItem[]>('/sides'),
-      api<CatalogItem[]>('/drinks'),
-      api<MenuCategory[]>('/menu-categories'),
-    ])
-      .then(([foodRows, sideRows, drinkRows, categoriesRows]) => {
-        if (!active) return
-        setCategories(categoriesRows)
-        setMenuCategory((value) =>
-          categoriesRows.some((category) => String(category.id) === value)
-            ? value
-            : String(categoriesRows[0]?.id ?? ''),
-        )
-        setFoods(foodRows)
-        setSides(sideRows)
-        setDrinks(drinkRows)
-        setSelectedFood((value) => value || foodRows[0]?.id.toString() || '')
-      })
-      .catch((loadError: unknown) => {
-        if (active) setError(getApiMessage(loadError))
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-
-    return () => {
-      active = false
-    }
-  }, [])
+    await refreshAll()
+  }
 
   async function createFood(event: FormEvent) {
     event.preventDefault()
     if (!hasPermission(user, 'food.add_food')) return
+    if (!beginSubmission()) return
+
     setError('')
     setNotice('')
     try {
@@ -142,10 +148,12 @@ export default function CatalogPage({ user }: { user: User }) {
         formData.append('image', foodImage)
       }
 
-      const created = await api<CatalogItem & { container_price: number }>('/foods', {
-        method: 'POST',
+      const created = await mutations.create.mutateAsync({
+        kind: 'foods',
         body: formData,
       })
+
+      if (!canUpdateUI()) return
 
       setFoodName('')
       setFoodPrice('')
@@ -158,9 +166,15 @@ export default function CatalogPage({ user }: { user: User }) {
       }
 
       setNotice('غذا به کاتالوگ اضافه شد.')
-      await loadCatalog()
       setSelectedFood(created.id.toString())
-    } catch (saveError) { setError(getApiMessage(saveError)) }
+      checkCatalogRefresh('foods')
+    } catch (saveError) {
+      if (canUpdateUI()) {
+        setError(getApiMessage(saveError))
+      }
+    } finally {
+      mutationLock.release()
+    }
   }
 
   async function createCatalogItem(event: FormEvent) {
@@ -169,11 +183,12 @@ export default function CatalogPage({ user }: { user: User }) {
       ? 'food.add_side'
       : 'food.add_drink'
     if (!hasPermission(user, requiredPermission)) return
+    if (!beginSubmission()) return
+
     setError('')
     setNotice('')
-    const endpoint = selectedKind === 'sides' ? '/sides' : '/drinks'
     try {
-      let body: BodyInit = JSON.stringify({
+      let body: string | FormData = JSON.stringify({
         name: itemName.trim(),
         price: Number(itemPrice),
       })
@@ -186,7 +201,12 @@ export default function CatalogPage({ user }: { user: User }) {
         body = formData
       }
 
-      await api(endpoint, { method: 'POST', body })
+      await mutations.create.mutateAsync({
+        kind: selectedKind,
+        body,
+      })
+
+      if (!canUpdateUI()) return
 
       setItemName('')
       setItemPrice('')
@@ -198,23 +218,62 @@ export default function CatalogPage({ user }: { user: User }) {
       }
 
       setNotice(selectedKind === 'sides' ? 'پیش‌غذا اضافه شد.' : 'نوشیدنی اضافه شد.')
-      await loadCatalog()
-    } catch (saveError) { setError(getApiMessage(saveError)) }
+      checkCatalogRefresh(selectedKind)
+    } catch (saveError) {
+      if (canUpdateUI()) {
+        setError(getApiMessage(saveError))
+      }
+    } finally {
+      mutationLock.release()
+    }
   }
 
   async function createMenu(event: FormEvent) {
     event.preventDefault()
     if (!hasPermission(user, 'food.add_menu')) return
+
+    if (!selectedFood || !menuCategory || refreshing || catalogError) {
+      return
+    }
+
+    if (!beginSubmission()) return
     setError('')
     setNotice('')
     try {
-      await api('/menus', { method: 'POST', body: JSON.stringify({ date: menuDate, food: Number(selectedFood), category: Number(menuCategory) }) })
+      await mutations.createMenu.mutateAsync({
+        date: menuDate,
+        food: Number(selectedFood),
+        category: Number(menuCategory),
+      })
+
+      if (!canUpdateUI()) return
+
       setNotice('منوی این روز ثبت شد.')
-    } catch (saveError) { setError(getApiMessage(saveError)) }
+
+      const failedWeeklyRefresh = queryClient
+        .getQueryCache()
+        .findAll({
+          queryKey: queryKeys.reservations.weeklyRoot,
+          type: 'active',
+        })
+        .some((query) => query.state.status === 'error')
+
+      if (failedWeeklyRefresh) {
+        setError(
+          'منو ثبت شد، اما تازه‌سازی اطلاعات رزرو ناموفق بود.',
+        )
+      }
+    } catch (saveError) {
+      if (canUpdateUI()) {
+        setError(getApiMessage(saveError))
+      }
+    } finally {
+      mutationLock.release()
+    }
   }
 
   return <section className="min-w-0" aria-labelledby="catalog-title">
-    <div className="mb-[25px] flex items-end justify-between gap-[18px] max-[680px]:mb-[18px] max-[680px]:items-start [&_h1]:m-0 [&_h1]:text-[clamp(26px,3vw,34px)] [&_h1]:leading-[1.35] [&_h1]:tracking-[-0.8px] max-[680px]:[&_h1]:text-[27px]"><div><p className="mt-0 mb-2 text-xs font-bold text-accent">ویژهٔ HR</p><h1 id="catalog-title">مدیریت منو و اعلان‌ها</h1><p className="mt-[7px] mb-0 text-sm leading-[1.7] text-muted max-[680px]:max-w-[440px] max-[680px]:text-xs">منوی روز، کاتالوگ غذاها و اعلان‌های سازمانی را مدیریت کن.</p></div><button aria-label="تازه‌سازی کاتالوگ" className={iconButtonClass} onClick={() => void loadCatalog()} type="button"><RefreshCw size={18} /></button></div>
+    <div className="mb-[25px] flex items-end justify-between gap-[18px] max-[680px]:mb-[18px] max-[680px]:items-start [&_h1]:m-0 [&_h1]:text-[clamp(26px,3vw,34px)] [&_h1]:leading-[1.35] [&_h1]:tracking-[-0.8px] max-[680px]:[&_h1]:text-[27px]"><div><p className="mt-0 mb-2 text-xs font-bold text-accent">ویژهٔ HR</p><h1 id="catalog-title">مدیریت منو و اعلان‌ها</h1><p className="mt-[7px] mb-0 text-sm leading-[1.7] text-muted max-[680px]:max-w-[440px] max-[680px]:text-xs">منوی روز، کاتالوگ غذاها و اعلان‌های سازمانی را مدیریت کن.</p></div><button aria-label="تازه‌سازی کاتالوگ" className={iconButtonClass} onClick={() => void loadCatalog()} disabled={refreshing || submitting} type="button"><RefreshCw size={18} className={refreshing ? "animate-spin" : undefined} /></button></div>
     {editNotice && (
       <p
         role="status"
@@ -226,6 +285,9 @@ export default function CatalogPage({ user }: { user: User }) {
     )}
     {notice && <p className="mb-[14px] rounded-[9px] border border-[#c9e5d7] dark:border-line bg-[#f0faf4] dark:bg-raised p-[14px] leading-[1.8] text-[#176441] dark:text-ink" role="status">{notice}</p>}
     {error && <ErrorMessage message={error} />}
+    {catalogError && catalogError !== error && (
+      <ErrorMessage message={catalogError} />
+    )}
     {loading ? <LoadingRows /> : <div className="grid gap-4">
       {canAddAny && (
       <details className="open:z-30 relative group overflow-visible rounded-xl border border-line bg-surface">
@@ -236,7 +298,7 @@ export default function CatalogPage({ user }: { user: User }) {
 {canAddFood && (
       <details className="open:z-30 relative min-w-0 overflow-visible rounded-xl border border-line bg-surface">
   <summary className="cursor-pointer border-b border-line bg-raised px-5 py-4 text-sm font-semibold text-ink hover:bg-active">افزودن غذا</summary>
-<div className="p-3 pt-0"><section className="min-w-0 rounded-xl border border-line bg-surface p-[18px]"><h2 className="mt-0 mb-[15px] text-base">افزودن غذا</h2><form className="grid grid-cols-1 gap-3 sm:grid-cols-2" onSubmit={(event) => void createFood(event)}><label className="flex flex-col gap-2 mb-[17px] text-sm font-semibold text-ink !m-0 col-span-full">نام غذا<input className="min-h-[46px] w-full rounded-[9px] border border-line bg-surface px-[13px] py-[10px] text-ink" onChange={(event) => setFoodName(event.target.value)} required value={foodName} /></label><label className="flex flex-col gap-2 mb-[17px] text-sm font-semibold text-ink !m-0">قیمت غذا (تومان)<input className="min-h-[46px] w-full rounded-[9px] border border-line bg-surface px-[13px] py-[10px] text-ink" min={0} onChange={(event) => setFoodPrice(event.target.value)} required type="number" value={foodPrice} /></label><label className="flex flex-col gap-2 mb-[17px] text-sm font-semibold text-ink !m-0">قیمت ظرف (تومان)<input className="min-h-[46px] w-full rounded-[9px] border border-line bg-surface px-[13px] py-[10px] text-ink" min={0} onChange={(event) => setContainerPrice(event.target.value)} required type="number" value={containerPrice} /></label>
+<div className="p-3 pt-0"><section className="min-w-0 rounded-xl border border-line bg-surface p-[18px]"><h2 className="mt-0 mb-[15px] text-base">افزودن غذا</h2><form className="grid grid-cols-1 gap-3 sm:grid-cols-2" onSubmit={(event) => void createFood(event)}><fieldset disabled={submitting} className="contents"><label className="flex flex-col gap-2 mb-[17px] text-sm font-semibold text-ink !m-0 col-span-full">نام غذا<input className="min-h-[46px] w-full rounded-[9px] border border-line bg-surface px-[13px] py-[10px] text-ink" onChange={(event) => setFoodName(event.target.value)} required value={foodName} /></label><label className="flex flex-col gap-2 mb-[17px] text-sm font-semibold text-ink !m-0">قیمت غذا (تومان)<input className="min-h-[46px] w-full rounded-[9px] border border-line bg-surface px-[13px] py-[10px] text-ink" min={0} onChange={(event) => setFoodPrice(event.target.value)} required type="number" value={foodPrice} /></label><label className="flex flex-col gap-2 mb-[17px] text-sm font-semibold text-ink !m-0">قیمت ظرف (تومان)<input className="min-h-[46px] w-full rounded-[9px] border border-line bg-surface px-[13px] py-[10px] text-ink" min={0} onChange={(event) => setContainerPrice(event.target.value)} required type="number" value={containerPrice} /></label>
 <div className="col-span-full grid min-w-0 gap-3 rounded-xl border border-line bg-raised p-3">
   <label
     htmlFor="new-food-image"
@@ -287,21 +349,21 @@ export default function CatalogPage({ user }: { user: User }) {
   </p>
 </div>
 
-<button className={buttonClass('primary', 'col-span-full')} type="submit">
-  افزودن غذا
-</button></form></section></div>
+<button className={buttonClass('primary', 'col-span-full')} disabled={submitting} type="submit">
+  {submitting ? 'در حال ذخیره…' : 'افزودن غذا'}
+</button></fieldset></form></section></div>
 </details>
 )}
 {canAddMenu && (
       <details className="open:z-30 relative min-w-0 overflow-visible rounded-xl border border-line bg-surface">
   <summary className="cursor-pointer border-b border-line bg-raised px-5 py-4 text-sm font-semibold text-ink hover:bg-active">ثبت منوی روز</summary>
-<div className="p-3 pt-0"><section className="min-w-0 rounded-xl border border-line bg-surface p-[18px]"><h2 className="mt-0 mb-[15px] text-base">ثبت منوی روز</h2><form className="grid gap-3" onSubmit={(event) => void createMenu(event)}><fieldset className="flex min-w-0 flex-col gap-2 !m-0 border-0 p-0"><legend className="mb-2 text-sm font-semibold text-ink">تاریخ</legend><JalaliDatePicker onChange={setMenuDate} required value={menuDate} /></fieldset><fieldset className="flex min-w-0 flex-col gap-2 !m-0 border-0 p-0"><legend className="mb-2 text-sm font-semibold text-ink">دسته منو</legend><select aria-label="دسته منو" required value={menuCategory} onChange={(event) => setMenuCategory(event.target.value)} className="min-h-[44px] rounded-lg border border-line bg-surface px-3 text-ink">{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></fieldset><fieldset className="flex min-w-0 flex-col gap-2 !m-0 border-0 p-0"><legend className="mb-2 text-sm font-semibold text-ink">غذای روز</legend><FoodPicker foods={foods} value={selectedFood} onChange={setSelectedFood} /></fieldset><button className={buttonClass('primary', '')} disabled={!foods.length || !menuCategory} type="submit">ثبت منو</button></form></section></div>
+<div className="p-3 pt-0"><section className="min-w-0 rounded-xl border border-line bg-surface p-[18px]"><h2 className="mt-0 mb-[15px] text-base">ثبت منوی روز</h2><form className="grid gap-3" onSubmit={(event) => void createMenu(event)}><fieldset disabled={submitting} className="contents"><fieldset className="flex min-w-0 flex-col gap-2 !m-0 border-0 p-0"><legend className="mb-2 text-sm font-semibold text-ink">تاریخ</legend><JalaliDatePicker onChange={setMenuDate} required value={menuDate} /></fieldset><fieldset className="flex min-w-0 flex-col gap-2 !m-0 border-0 p-0"><legend className="mb-2 text-sm font-semibold text-ink">دسته منو</legend><select aria-label="دسته منو" required value={menuCategory} onChange={(event) => setMenuCategory(event.target.value)} className="min-h-[44px] rounded-lg border border-line bg-surface px-3 text-ink">{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</select></fieldset><fieldset className="flex min-w-0 flex-col gap-2 !m-0 border-0 p-0"><legend className="mb-2 text-sm font-semibold text-ink">غذای روز</legend><FoodPicker foods={foods} value={selectedFood} onChange={setSelectedFood} /></fieldset><button className={buttonClass('primary', '')} disabled={submitting || !selectedFood || !menuCategory || refreshing || Boolean(catalogError)} type="submit">ثبت منو</button></fieldset></form></section></div>
 </details>
 )}
 {(canAddSide || canAddDrink) && (
       <details className="open:z-30 relative min-w-0 overflow-visible rounded-xl border border-line bg-surface">
   <summary className="cursor-pointer border-b border-line bg-raised px-5 py-4 text-sm font-semibold text-ink hover:bg-active">افزودن گزینهٔ جانبی</summary>
-<div className="p-3 pt-0"><section className="min-w-0 rounded-xl border border-line bg-surface p-[18px]"><h2 className="mt-0 mb-[15px] text-base">افزودن گزینهٔ جانبی</h2><form className="grid grid-cols-1 gap-3 sm:grid-cols-2" onSubmit={(event) => void createCatalogItem(event)}><label className="flex flex-col gap-2 mb-[17px] text-sm font-semibold text-ink !m-0">نوع گزینه<select className="min-h-[46px] w-full rounded-[9px] border border-line bg-surface px-[13px] py-[10px] text-ink" onChange={(event) => setKind(event.target.value as CatalogKind)} value={selectedKind}>
+<div className="p-3 pt-0"><section className="min-w-0 rounded-xl border border-line bg-surface p-[18px]"><h2 className="mt-0 mb-[15px] text-base">افزودن گزینهٔ جانبی</h2><form className="grid grid-cols-1 gap-3 sm:grid-cols-2" onSubmit={(event) => void createCatalogItem(event)}><fieldset disabled={submitting} className="contents"><label className="flex flex-col gap-2 mb-[17px] text-sm font-semibold text-ink !m-0">نوع گزینه<select className="min-h-[46px] w-full rounded-[9px] border border-line bg-surface px-[13px] py-[10px] text-ink" onChange={(event) => setKind(event.target.value === 'drinks' ? 'drinks' : 'sides')} value={selectedKind}>
       {canAddSide && <option value="sides">پیش‌غذا</option>}
       {canAddDrink && <option value="drinks">نوشیدنی</option>}
     </select></label><label className="flex flex-col gap-2 mb-[17px] text-sm font-semibold text-ink !m-0">نام<input className="min-h-[46px] w-full rounded-[9px] border border-line bg-surface px-[13px] py-[10px] text-ink" onChange={(event) => setItemName(event.target.value)} required value={itemName} /></label><label className="flex flex-col gap-2 mb-[17px] text-sm font-semibold text-ink !m-0 col-span-full">قیمت (تومان)<input className="min-h-[46px] w-full rounded-[9px] border border-line bg-surface px-[13px] py-[10px] text-ink" min={0} onChange={(event) => setItemPrice(event.target.value)} required type="number" value={itemPrice} /></label>
@@ -354,9 +416,9 @@ export default function CatalogPage({ user }: { user: User }) {
   </p>
 </div>
 
-<button className={buttonClass('primary', 'col-span-full')} type="submit">
-  افزودن گزینه
-</button></form></section></div>
+<button className={buttonClass('primary', 'col-span-full')} disabled={submitting} type="submit">
+  {submitting ? 'در حال ذخیره…' : 'افزودن گزینه'}
+</button></fieldset></form></section></div>
 </details>
 )}
       </div>
@@ -378,7 +440,8 @@ export default function CatalogPage({ user }: { user: User }) {
           drinks: hasPermission(user, 'food.change_drink'),
         }}
         onChanged={async (message) => {
-          await loadCatalog(true)
+          if (!canUpdateUI()) return
+
           setEditNotice(message)
           window.scrollTo({ top: 0, behavior: 'smooth' })
         }}

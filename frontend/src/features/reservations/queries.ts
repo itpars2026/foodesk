@@ -2,8 +2,6 @@ import { queryOptions } from '@tanstack/react-query'
 
 import { api } from '../../api/client'
 import type {
-  CatalogItem,
-  MenuCategory,
   WeeklyMenu,
 } from '../../api/types'
 import { queryKeys } from '../../app/queryKeys'
@@ -37,31 +35,6 @@ export const reservationQueries = {
     }),
 }
 
-export const reservationCatalogQueries = {
-  sides: () =>
-    queryOptions({
-      queryKey: queryKeys.catalog.sides,
-      queryFn: ({ signal }) =>
-        api<CatalogItem[]>('/sides', { signal }),
-      staleTime: 2 * 60 * 1000,
-      refetchOnMount: 'always',
-    }),
-
-  drinks: () =>
-    queryOptions({
-      queryKey: queryKeys.catalog.drinks,
-      queryFn: ({ signal }) =>
-        api<CatalogItem[]>('/drinks', { signal }),
-      staleTime: 2 * 60 * 1000,
-      refetchOnMount: 'always',
-    }),
-
-  categories: () =>
-    queryOptions({
-      queryKey: queryKeys.catalog.categories,
-      queryFn: ({ signal }) =>
-        api<MenuCategory[]>('/menu-categories', { signal }),
-      staleTime: 5 * 60 * 1000,
-      refetchOnMount: 'always',
-    }),
-}
+export {
+  catalogQueries as reservationCatalogQueries,
+} from '../catalog/queries'

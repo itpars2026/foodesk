@@ -1,15 +1,15 @@
-import { useEffect, useState } from 'react'
-import { api } from '../../api/client'
+import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
+import { useSessionMutationScope } from '../../app/sessionMutationScope'
+import { queryKeys } from '../../app/queryKeys'
+import { useCatalogMutations } from './mutations'
+import { useCatalogMutationLock } from './useCatalogMutationLock'
+import type { CatalogKind, FoodItem } from './types'
 import type { CatalogItem } from '../../api/types'
 import { formatMoney } from '../../utils/format'
 import { getApiMessage } from '../../utils/errors'
 
-type FoodItem = CatalogItem & {
-  container_price: number
-  total_price: number
-}
-
-type Kind = 'foods' | 'sides' | 'drinks'
+type Kind = CatalogKind
 
 type Props = {
   foods: FoodItem[]
@@ -33,7 +33,27 @@ export default function CatalogInventory({
   const [containerPrice, setContainerPrice] = useState('')
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [imagePreview, setImagePreview] = useState<string | null>(null)
-  const [saving, setSaving] = useState(false)
+  const mutations = useCatalogMutations()
+  const mutationLock = useCatalogMutationLock()
+  const queryClient = useQueryClient()
+  const scope = useSessionMutationScope()
+
+  const mountedRef = useRef(false)
+
+  const saving = mutations.update.isPending
+  const busy = mutationLock.busy
+
+  useEffect(() => {
+    mountedRef.current = true
+
+    return () => {
+      mountedRef.current = false
+    }
+  }, [])
+
+  function canUpdateUI() {
+    return mountedRef.current && scope.isActive()
+  }
   const [error, setError] = useState('')
 
   // Release temporary preview URLs after replacement or unmount.
@@ -54,7 +74,7 @@ export default function CatalogInventory({
   ]
 
   function startEdit(kind: Kind, item: CatalogItem) {
-    if (!canEdit[kind]) return
+    if (!canEdit[kind] || busy) return
     setEditing(`${kind}:${item.id}`)
     setImageFile(null)
     setImagePreview(null)
@@ -69,7 +89,8 @@ export default function CatalogInventory({
   }
 
   async function save(kind: Kind, id: number) {
-    if (!canEdit[kind]) return
+    if (!canEdit[kind] || !canUpdateUI()) return
+    if (editing !== `${kind}:${id}`) return
 
     if (!name.trim() || price.trim() === '') {
       setError('نام و قیمت الزامی هستند.')
@@ -89,11 +110,12 @@ export default function CatalogInventory({
       return
     }
 
-    setSaving(true)
+    if (!mutationLock.acquire()) return
+
     setError('')
 
     try {
-      let body: BodyInit
+      let body: string | FormData
 
       if (imageFile) {
         const formData = new FormData()
@@ -114,10 +136,13 @@ export default function CatalogInventory({
         })
       }
 
-      await api(`/${kind}/${id}`, {
-        method: 'PATCH',
+      await mutations.update.mutateAsync({
+        kind,
+        id,
         body,
       })
+
+      if (!canUpdateUI()) return
 
       const itemType = kind === 'foods'
         ? 'غذا'
@@ -125,14 +150,28 @@ export default function CatalogInventory({
           ? 'پیش‌غذا'
           : 'نوشیدنی'
       const message = `${itemType} «${name.trim()}» با موفقیت تغییر کرد.`
-      await onChanged(message)
+      const refreshFailed =
+        queryClient.getQueryState(
+          queryKeys.catalog[kind],
+        )?.status === 'error'
+
+      await onChanged(
+        refreshFailed
+          ? `${message} تازه‌سازی کاتالوگ ناموفق بود؛ لطفاً فهرست را دوباره تازه‌سازی کنید.`
+          : message,
+      )
+
+      if (!canUpdateUI()) return
+
       setImageFile(null)
       setImagePreview(null)
       setEditing(null)
     } catch (err) {
-      setError(getApiMessage(err))
+      if (canUpdateUI()) {
+        setError(getApiMessage(err))
+      }
     } finally {
-      setSaving(false)
+      mutationLock.release()
     }
   }
 
@@ -217,7 +256,10 @@ export default function CatalogInventory({
                           <button
                             type="button"
                             className="min-h-10 rounded-lg border border-line px-4 text-sm"
+                            disabled={busy}
                             onClick={() => {
+                              if (busy) return
+
                               if (isEditing) {
                                 setEditing(null)
                                 setImageFile(null)
@@ -240,6 +282,7 @@ export default function CatalogInventory({
                               void save(kind, item.id)
                             }}
                           >
+                            <fieldset disabled={busy} className="contents">
                             <label className="grid gap-2 text-sm">
                               نام
                               <input
@@ -290,13 +333,13 @@ export default function CatalogInventory({
 
                                   <div className="min-w-0 flex-1">
                                     <label
-                                      htmlFor={`catalog-image-${item.id}`}
+                                      htmlFor={`catalog-image-${kind}-${item.id}`}
                                       className="mb-2 block text-sm text-ink"
                                     >
                                       انتخاب تصویر جدید
                                     </label>
                                     <input
-                                      id={`catalog-image-${item.id}`}
+                                      id={`catalog-image-${kind}-${item.id}`}
                                       type="file"
                                       accept="image/jpeg,image/png,image/webp"
                                       className="block w-full min-w-0 text-xs text-muted file:me-3 file:cursor-pointer file:rounded-lg file:border file:border-line file:bg-white dark:file:bg-active file:px-3 file:py-2 file:text-sm file:text-ink dark:file:text-ink"
@@ -318,12 +361,13 @@ export default function CatalogInventory({
                             <div className="flex items-end">
                               <button
                                 type="submit"
-                                disabled={saving}
+                                disabled={busy}
                                 className="min-h-11 w-full rounded-lg bg-accent dark:text-[var(--accent-contrast)] px-4 text-sm font-semibold text-white disabled:opacity-50"
                               >
                                 {saving ? 'در حال ذخیره…' : 'ذخیره تغییرات'}
                               </button>
                             </div>
+                            </fieldset>
                           </form>
                         )}
                       </div>
