@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { updateGroup } from './api'
+import { useGroupMutations } from './mutations'
+import { useGroupMutationGuard } from './useGroupMutationGuard'
 import type { AssignablePermission, ManagedGroup } from './api'
 import { getApiMessage } from '../../utils/errors'
 import ErrorMessage from '../../components/ui/ErrorMessage'
@@ -23,7 +24,10 @@ export default function EditGroupForm({
   const [selectedIds, setSelectedIds] = useState<number[]>(
     [...group.permissions],
   )
-  const [saving, setSaving] = useState(false)
+  const mutations = useGroupMutations()
+  const guard = useGroupMutationGuard()
+  const saving = mutations.update.isPending
+  const busy = guard.busy
   const [error, setError] = useState('')
 
   const permissionGroups = permissions.reduce<
@@ -46,7 +50,11 @@ export default function EditGroupForm({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (saving || group.is_system) return
+    if (
+      busy ||
+      group.is_system ||
+      !guard.canUpdateUI()
+    ) return
 
     const trimmedName = name.trim()
 
@@ -55,20 +63,39 @@ export default function EditGroupForm({
       return
     }
 
-    setSaving(true)
+    if (
+      selectedIds.some(
+        (id) => !permissions.some(
+          (permission) => permission.id === id
+        )
+      )
+    ) {
+      setError('فهرست مجوزها تغییر کرده است. انتخاب‌ها را بررسی کنید.')
+      return
+    }
+
+    if (!guard.acquire()) return
+
     setError('')
 
     try {
-      await updateGroup(group.id, {
-        name: trimmedName,
-        permissions: selectedIds,
+      await mutations.update.mutateAsync({
+        groupId: group.id,
+        payload: {
+          name: trimmedName,
+          permissions: selectedIds,
+        },
       })
+
+      if (!guard.canUpdateUI()) return
 
       await onSaved()
     } catch (cause) {
-      setError(getApiMessage(cause))
+      if (guard.canUpdateUI()) {
+        setError(getApiMessage(cause))
+      }
     } finally {
-      setSaving(false)
+      guard.release()
     }
   }
 
@@ -96,13 +123,14 @@ export default function EditGroupForm({
         <input
           className="min-h-11 rounded-lg border border-line bg-surface px-3 text-ink"
           value={name}
+          disabled={busy}
           maxLength={150}
           required
           onChange={(event) => setName(event.target.value)}
         />
       </label>
 
-      <fieldset className="grid gap-3 rounded-lg border border-line p-3">
+      <fieldset disabled={busy} className="grid gap-3 rounded-lg border border-line p-3">
         <legend className="px-2 text-sm font-bold text-ink">
           مجوزهای گروه
         </legend>
@@ -155,7 +183,7 @@ export default function EditGroupForm({
           <button
             type="button"
             onClick={onCancel}
-            disabled={saving}
+            disabled={busy}
             className="min-h-11 rounded-lg border border-line px-4 text-sm text-ink"
           >
             انصراف
@@ -163,7 +191,7 @@ export default function EditGroupForm({
 
           <button
             type="submit"
-            disabled={saving}
+            disabled={busy}
             className="min-h-11 rounded-lg bg-accent px-4 text-sm font-bold text-white disabled:opacity-50"
           >
             {saving ? 'در حال ذخیره…' : 'ذخیره تغییرات'}

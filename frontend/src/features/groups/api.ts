@@ -30,8 +30,10 @@ export type GroupAssignableEmployee = {
   is_active: boolean
 }
 
-export function listGroupAssignableEmployees(): Promise<GroupAssignableEmployee[]> {
-  return api<GroupAssignableEmployee[]>('/employees')
+export function listGroupAssignableEmployees(
+  signal?: AbortSignal,
+): Promise<GroupAssignableEmployee[]> {
+  return api<GroupAssignableEmployee[]>('/employees', { signal })
 }
 
 export type GroupPayload = {
@@ -39,17 +41,25 @@ export type GroupPayload = {
   permissions: number[]
 }
 
-export function listGroups(): Promise<ManagedGroup[]> {
-  return api<ManagedGroup[]>('/groups')
+export function listGroups(
+  signal?: AbortSignal,
+): Promise<ManagedGroup[]> {
+  return api<ManagedGroup[]>('/groups', { signal })
 }
 
-export function listAssignablePermissions(): Promise<AssignablePermission[]> {
-  return api<AssignablePermission[]>('/permissions')
+export function listAssignablePermissions(
+  signal?: AbortSignal,
+): Promise<AssignablePermission[]> {
+  return api<AssignablePermission[]>('/permissions', { signal })
 }
 
-export function createGroup(payload: GroupPayload): Promise<ManagedGroup> {
+export function createGroup(
+  payload: GroupPayload,
+  signal?: AbortSignal,
+): Promise<ManagedGroup> {
   return api<ManagedGroup>('/groups', {
     method: 'POST',
+    signal,
     body: JSON.stringify(payload),
   })
 }
@@ -57,29 +67,40 @@ export function createGroup(payload: GroupPayload): Promise<ManagedGroup> {
 export function updateGroup(
   groupId: number,
   payload: Partial<GroupPayload>,
+  signal?: AbortSignal,
 ): Promise<ManagedGroup> {
   return api<ManagedGroup>(`/groups/${groupId}`, {
     method: 'PATCH',
+    signal,
     body: JSON.stringify(payload),
   })
 }
 
-export function deleteGroup(groupId: number): Promise<void> {
+export function deleteGroup(
+  groupId: number,
+  signal?: AbortSignal,
+): Promise<void> {
   return api<void>(`/groups/${groupId}`, {
     method: 'DELETE',
+    signal,
   })
 }
 
-export function listGroupMembers(groupId: number): Promise<GroupMember[]> {
-  return api<GroupMember[]>(`/groups/${groupId}/members`)
+export function listGroupMembers(
+  groupId: number,
+  signal?: AbortSignal,
+): Promise<GroupMember[]> {
+  return api<GroupMember[]>(`/groups/${groupId}/members`, { signal })
 }
 
 export function addGroupMember(
   groupId: number,
   userId: number,
+  signal?: AbortSignal,
 ): Promise<{ group_id: number; user_id: number; added: boolean }> {
   return api(`/groups/${groupId}/members`, {
     method: 'POST',
+    signal,
     body: JSON.stringify({ user_id: userId }),
   })
 }
@@ -87,8 +108,10 @@ export function addGroupMember(
 export function removeGroupMember(
   groupId: number,
   userId: number,
+  signal?: AbortSignal,
 ): Promise<void> {
   return api<void>(`/groups/${groupId}/members/${userId}`, {
     method: 'DELETE',
+    signal,
   })
 }

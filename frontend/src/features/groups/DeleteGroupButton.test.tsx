@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import { renderWithQueryClient } from '../../test/queryClient'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 
@@ -17,7 +18,7 @@ const customGroup: ManagedGroup = {
 function renderButton(group: ManagedGroup = customGroup) {
   const onDeleted = vi.fn(async () => {})
 
-  render(
+  renderWithQueryClient(
     <DeleteGroupButton group={group} onDeleted={onDeleted} />
   )
 
