@@ -1,16 +1,18 @@
 import { canCreateEmployee as hasEmployeeCreatePermission } from '../app/permissions'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { profileQueries } from '../features/profile/queries'
+import { useUpdateProfileMutation } from '../features/profile/mutations'
+import { useProfileSubmissionGuard } from '../features/profile/useProfileSubmissionGuard'
+import { queryKeys } from '../app/queryKeys'
 import type { FormEvent } from 'react'
 import { ChevronDown, KeyRound, Save, UserRound, UserRoundPlus } from 'lucide-react'
 
+import type { ProfileOption } from '../api/types'
 import {
-  changePassword,
-  getProfile,
-  getProfileOptions,
-  updateProfile,
-} from '../api/endpoints'
-import type { Profile, ProfileOption, ProfileOptions } from '../api/types'
-import { api } from '../api/client'
+  api,
+  advanceApiSessionGeneration,
+} from '../api/client'
 import type { User } from '../api/types'
 import { useBranding } from '../app/branding'
 import SubsidyPreferencesPanel from '../components/SubsidyPreferencesPanel'
@@ -67,16 +69,33 @@ function ProfileSelect({
   )
 }
 
-export default function ProfilePage() {
+export default function ProfilePage({ user }: { user: User }) {
+  const queryClient = useQueryClient()
+  const profileMutation = useUpdateProfileMutation()
+  const {
+    scope,
+    canUpdateUI,
+    beginSubmission,
+  } = useProfileSubmissionGuard()
   const { features } = useBranding()
   const subsidyEnabled = features.monthly_subsidy_enabled
-  const [profile, setProfile] = useState<Profile | null>(null)
-  const [canCreateEmployee, setCanCreateEmployee] = useState(false)
-  const [options, setOptions] = useState<ProfileOptions | null>(null)
-  const [building, setBuilding] = useState('')
-  const [department, setDepartment] = useState('')
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
+  const profileQuery = useQuery(profileQueries.details())
+  const optionsQuery = useQuery(profileQueries.options())
+
+  const profile = profileQuery.data ?? null
+  const options = optionsQuery.data ?? null
+  const canCreateEmployee = hasEmployeeCreatePermission(user)
+
+  const [buildingDraft, setBuildingDraft] = useState<string | null>(null)
+  const [departmentDraft, setDepartmentDraft] = useState<string | null>(null)
+
+  const building = buildingDraft ?? String(profile?.building ?? '')
+  const department = departmentDraft ?? String(profile?.department ?? '')
+
+  const loading = profileQuery.isPending || optionsQuery.isPending
+  const queryError = profileQuery.error ?? optionsQuery.error
+  const loadError = queryError ? getApiMessage(queryError) : ''
+
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState('')
   const [saveSuccess, setSaveSuccess] = useState('')
@@ -97,42 +116,6 @@ export default function ProfilePage() {
   const [employeeError, setEmployeeError] = useState('')
   const [employeeSuccess, setEmployeeSuccess] = useState('')
 
-  useEffect(() => {
-    let active = true
-
-    // Session/permission lookup must not prevent the user from editing their profile.
-    void api<User>('/auth/session')
-      .then((session) => {
-        if (active) {
-          setCanCreateEmployee(hasEmployeeCreatePermission(session))
-        }
-      })
-      .catch(() => {
-        if (active) setCanCreateEmployee(false)
-      })
-
-    Promise.all([getProfile(), getProfileOptions()])
-      .then(([data, available]) => {
-        if (!active) return
-
-        setProfile(data)
-        setOptions(available)
-        setBuilding(data.building === null ? '' : String(data.building))
-        setDepartment(data.department === null ? '' : String(data.department))
-        setLoadError('')
-      })
-      .catch((error: unknown) => {
-        if (active) setLoadError(getApiMessage(error))
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-
-    return () => {
-      active = false
-    }
-  }, [])
-
   const buildingChanged =
     profile !== null &&
     building !== '' &&
@@ -146,7 +129,15 @@ export default function ProfilePage() {
   async function savePreferences(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (!profile || !options || saving) return
+    if (
+      !profile ||
+      !options ||
+      saving ||
+      profileQuery.isFetching ||
+      optionsQuery.isFetching ||
+      !profileQuery.isSuccess ||
+      !optionsQuery.isSuccess
+    ) return
     if (!buildingChanged && !departmentChanged) return
 
     const changes: { building?: number; department?: number } = {}
@@ -159,20 +150,31 @@ export default function ProfilePage() {
       changes.department = Number(department)
     }
 
+    const release = beginSubmission()
+    if (!release) return
+
     setSaving(true)
     setSaveError('')
     setSaveSuccess('')
 
     try {
-      const updated = await updateProfile(changes)
-      setProfile(updated)
-      setBuilding(updated.building === null ? '' : String(updated.building))
-      setDepartment(updated.department === null ? '' : String(updated.department))
+      await profileMutation.mutateAsync(changes)
+
+      if (!canUpdateUI()) return
+
+      setBuildingDraft(null)
+      setDepartmentDraft(null)
       setSaveSuccess('اطلاعات پروفایل با موفقیت ذخیره شد.')
     } catch (error) {
-      setSaveError(getApiMessage(error))
+      if (canUpdateUI()) {
+        setSaveError(getApiMessage(error))
+      }
     } finally {
-      setSaving(false)
+      release()
+
+      if (canUpdateUI()) {
+        setSaving(false)
+      }
     }
   }
 
@@ -193,20 +195,46 @@ export default function ProfilePage() {
       return
     }
 
+    const release = beginSubmission()
+    if (!release) return
+
     setPasswordBusy(true)
     setPasswordError('')
     setPasswordSuccess('')
 
     try {
-      await changePassword(oldPassword, newPassword, confirmPassword)
+      await scope.run(signal =>
+        api<User>('/auth/change-password', {
+          method: 'POST',
+          body: JSON.stringify({
+            old_password: oldPassword,
+            new_password: newPassword,
+            new_password_confirm: confirmPassword,
+          }),
+          signal,
+        }),
+      )
+
+      if (!scope.isActive()) return
+
+      advanceApiSessionGeneration()
+
+      if (!canUpdateUI()) return
+
       setOldPassword('')
       setNewPassword('')
       setConfirmPassword('')
       setPasswordSuccess('رمز عبور با موفقیت تغییر کرد.')
     } catch (error) {
-      setPasswordError(getApiMessage(error))
+      if (canUpdateUI()) {
+        setPasswordError(getApiMessage(error))
+      }
     } finally {
-      setPasswordBusy(false)
+      release()
+
+      if (canUpdateUI()) {
+        setPasswordBusy(false)
+      }
     }
   }
 
@@ -236,29 +264,58 @@ export default function ProfilePage() {
       return
     }
 
+    const release = beginSubmission()
+    if (!release) return
+
     setEmployeeBusy(true)
     setEmployeeError('')
     setEmployeeSuccess('')
     try {
-      await api('/employees', {
-        method: 'POST',
-        body: JSON.stringify({
-          personnel_number: personnelNumber,
-          national_id: nationalId,
-          building_number: selectedBuilding.number,
-          department_number: selectedDepartment.number,
-          is_active: true,
+      await scope.run(signal =>
+        api('/employees', {
+          method: 'POST',
+          body: JSON.stringify({
+            personnel_number: personnelNumber,
+            national_id: nationalId,
+            building_number: selectedBuilding.number,
+            department_number: selectedDepartment.number,
+            is_active: true,
+          }),
+          signal,
         }),
+      )
+
+      if (!scope.isActive()) return
+
+      await queryClient.cancelQueries({
+        queryKey: queryKeys.groups.employees,
+        exact: true,
       })
+
+      if (!scope.isActive()) return
+
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.groups.employees,
+        exact: true,
+        refetchType: 'active',
+      })
+
+      if (!canUpdateUI()) return
       setEmployeeNumber('')
       setEmployeeNationalId('')
       setEmployeeBuilding('')
       setEmployeeDepartment('')
       setEmployeeSuccess('کاربر جدید با موفقیت ایجاد شد. در اولین ورود باید رمز عبور خود را تغییر دهد.')
     } catch (error) {
-      setEmployeeError(getApiMessage(error))
+      if (canUpdateUI()) {
+        setEmployeeError(getApiMessage(error))
+      }
     } finally {
-      setEmployeeBusy(false)
+      release()
+
+      if (canUpdateUI()) {
+        setEmployeeBusy(false)
+      }
     }
   }
 
@@ -279,7 +336,16 @@ export default function ProfilePage() {
         </p>
         <button
           type="button"
-          onClick={() => window.location.reload()}
+          onClick={() => {
+            if (profileQuery.isError || !profile) {
+              void profileQuery.refetch()
+            }
+
+            if (optionsQuery.isError || !options) {
+              void optionsQuery.refetch()
+            }
+          }}
+          disabled={profileQuery.isFetching || optionsQuery.isFetching}
           className="mt-4 min-h-10 cursor-pointer rounded-lg border border-line px-4 text-sm"
         >
           تلاش مجدد
@@ -340,7 +406,11 @@ export default function ProfilePage() {
                 options={options.buildings}
                 disabled={saving}
                 onChange={(value) => {
-                  setBuilding(value)
+                  setBuildingDraft(
+                    value === String(profile?.building ?? '')
+                      ? null
+                      : value,
+                  )
                   setSaveError('')
                   setSaveSuccess('')
                 }}
@@ -353,7 +423,11 @@ export default function ProfilePage() {
                 options={options.departments}
                 disabled={saving}
                 onChange={(value) => {
-                  setDepartment(value)
+                  setDepartmentDraft(
+                    value === String(profile?.department ?? '')
+                      ? null
+                      : value,
+                  )
                   setSaveError('')
                   setSaveSuccess('')
                 }}
@@ -370,7 +444,12 @@ export default function ProfilePage() {
             <div className="mt-6 flex justify-end lg:mt-3">
               <button
                 type="submit"
-                disabled={saving || (!buildingChanged && !departmentChanged)}
+                disabled={
+                  saving ||
+                  profileQuery.isFetching ||
+                  optionsQuery.isFetching ||
+                  (!buildingChanged && !departmentChanged)
+                }
                 className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-accent px-5 text-sm font-semibold text-[var(--accent-contrast)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Save aria-hidden="true" size={17} />
@@ -401,7 +480,7 @@ export default function ProfilePage() {
         </h2>
         {expandedSection === 'subsidy' && (
           <div id="profile-subsidy-panel" role="region" aria-labelledby="profile-subsidy-trigger" className="bg-raised/50 p-3 sm:p-4">
-            <SubsidyPreferencesPanel />
+            <SubsidyPreferencesPanel enabled={subsidyEnabled} />
           </div>
         )}
       </article>

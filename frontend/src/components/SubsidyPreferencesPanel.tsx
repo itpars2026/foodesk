@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { Save } from 'lucide-react'
 
-import { getSubsidyPreferences, updateSubsidyPreference } from '../api/endpoints'
+import { useQuery } from '@tanstack/react-query'
+import { subsidyQueries } from '../features/subsidy/queries'
+import { useUpdateSubsidyMutation } from '../features/subsidy/mutations'
+import { useProfileSubmissionGuard } from '../features/profile/useProfileSubmissionGuard'
 import type { SubsidyPreferenceMonth } from '../api/types'
 import { getApiMessage } from '../utils/errors'
 
@@ -28,34 +31,42 @@ function readableDeadline(value: string): string {
   }).format(date)
 }
 
-export default function SubsidyPreferencesPanel() {
-  const [months, setMonths] = useState<SubsidyPreferenceMonth[]>([])
+export default function SubsidyPreferencesPanel({
+  enabled = true,
+}: {
+  enabled?: boolean
+}) {
+  if (!enabled) return null
+
+  return <EnabledSubsidyPreferencesPanel />
+}
+
+function EnabledSubsidyPreferencesPanel() {
+  const preferencesQuery = useQuery(
+    subsidyQueries.preferences(true),
+  )
+
+  const mutation = useUpdateSubsidyMutation()
+
+  const {
+    canUpdateUI,
+    beginSubmission,
+  } = useProfileSubmissionGuard()
+
+  const months = preferencesQuery.data?.months ?? []
+
   const [choices, setChoices] = useState<Record<string, boolean>>({})
-  const [loading, setLoading] = useState(true)
-  const [loadError, setLoadError] = useState('')
+
+  const loading = preferencesQuery.isFetching
+
+  const loadError = preferencesQuery.error
+    ? getApiMessage(preferencesQuery.error)
+    : ''
   const [savingKey, setSavingKey] = useState<string | null>(null)
   const [pendingMonth, setPendingMonth] = useState<SubsidyPreferenceMonth | null>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)
   const [error, setError] = useState('')
   const [successKey, setSuccessKey] = useState<string | null>(null)
-
-  useEffect(() => {
-    let active = true
-    void getSubsidyPreferences()
-      .then((response) => {
-        if (!active) return
-        setMonths(response.months)
-        setChoices(Object.fromEntries(response.months.map((month) => [monthKey(month), month.receive_subsidy])))
-        setLoadError('')
-      })
-      .catch((reason: unknown) => {
-        if (active) setLoadError(getApiMessage(reason))
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-    return () => { active = false }
-  }, [])
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -66,39 +77,103 @@ export default function SubsidyPreferencesPanel() {
     } else if (!pendingMonth && dialog.open) {
       dialog.close()
     }
-  }, [pendingMonth])
+  }, [pendingMonth, loading, loadError])
 
   async function saveMonth(month: SubsidyPreferenceMonth) {
     const key = monthKey(month)
-    if (savingKey !== null || !month.can_change || choices[key] === month.receive_subsidy) return
+
+    if (
+      savingKey !== null ||
+      preferencesQuery.isFetching ||
+      !preferencesQuery.isSuccess
+    ) return
+
+    const currentMonth = months.find(
+      item => monthKey(item) === key,
+    )
+
+    const selected = choices[key]
+
+    if (!currentMonth || !currentMonth.can_change) {
+      setError(
+        'امکان تغییر وضعیت این ماه وجود ندارد. لطفاً تنظیمات را مجدداً بررسی کنید.',
+      )
+      return
+    }
+
+    if (
+      selected === undefined ||
+      selected === currentMonth.receive_subsidy
+    ) {
+      setPendingMonth(null)
+      return
+    }
+
+    if (
+      currentMonth.receive_subsidy !== month.receive_subsidy
+    ) {
+      setPendingMonth(currentMonth)
+      setError('وضعیت فعلی این ماه تغییر کرده است. لطفاً مجدداً تأیید کنید.')
+      return
+    }
+
+    const release = beginSubmission()
+
+    if (!release) return
 
     setSavingKey(key)
     setError('')
     setSuccessKey(null)
+
     try {
-      const updated = await updateSubsidyPreference({
-        jalali_year: month.jalali_year,
-        jalali_month: month.jalali_month,
-        receive_subsidy: choices[key],
+      await mutation.mutateAsync({
+        jalali_year: currentMonth.jalali_year,
+        jalali_month: currentMonth.jalali_month,
+        receive_subsidy: selected,
       })
-      setMonths((current) => current.map((item) => monthKey(item) === key ? updated : item))
-      setChoices((current) => ({ ...current, [key]: updated.receive_subsidy }))
+
+      if (!canUpdateUI()) return
+
+      setChoices(current => {
+        const next = { ...current }
+        delete next[key]
+        return next
+      })
+
       setSuccessKey(key)
       setPendingMonth(null)
     } catch (reason) {
-      setError(getApiMessage(reason))
-      // Backend is authoritative after the deadline; reload on next accordion opening.
+      if (canUpdateUI()) {
+        setError(getApiMessage(reason))
+      }
     } finally {
-      setSavingKey(null)
+      release()
+
+      if (canUpdateUI()) {
+        setSavingKey(null)
+      }
     }
   }
 
-  if (loading) {
+  if (loading && !preferencesQuery.data) {
     return <p role="status" className="rounded-lg border border-line bg-surface p-4 text-sm text-muted">در حال دریافت تنظیمات یارانه…</p>
   }
 
   if (loadError) {
-    return <p role="alert" className="rounded-lg border border-line bg-surface p-4 text-sm text-negative">{loadError}</p>
+    return (
+      <div className="rounded-lg border border-line bg-surface p-4">
+        <p role="alert" className="text-sm text-negative">{loadError}</p>
+        <button
+          type="button"
+          className="mt-3 min-h-10 rounded-lg border border-line px-4 text-sm"
+          onClick={() => {
+            void preferencesQuery.refetch()
+          }}
+        >
+          تلاش مجدد
+        </button>
+      </div>
+    )
   }
 
   return (
@@ -111,7 +186,7 @@ export default function SubsidyPreferencesPanel() {
           const key = monthKey(month)
           const checked = choices[key] ?? month.receive_subsidy
           const changed = checked !== month.receive_subsidy
-          const busy = savingKey !== null
+          const busy = savingKey !== null || preferencesQuery.isFetching
           return (
             <div key={key} className="rounded-lg border border-line bg-raised/50 p-4">
               <p className="mb-3 text-sm font-bold text-ink">
@@ -198,7 +273,7 @@ export default function SubsidyPreferencesPanel() {
               <div className="flex items-center justify-between gap-3">
                 <span className="text-muted">وضعیت جدید</span>
                 <strong>
-                  {choices[monthKey(pendingMonth)] ? 'دریافت یارانه' : 'پرداخت آزاد'}
+                  {(choices[monthKey(pendingMonth)] ?? pendingMonth.receive_subsidy) ? 'دریافت یارانه' : 'پرداخت آزاد'}
                 </strong>
               </div>
             </div>
@@ -216,7 +291,11 @@ export default function SubsidyPreferencesPanel() {
               </button>
               <button
                 type="button"
-                disabled={savingKey !== null}
+                disabled={
+                  savingKey !== null ||
+                  preferencesQuery.isFetching ||
+                  !preferencesQuery.isSuccess
+                }
                 onClick={() => void saveMonth(pendingMonth)}
                 className="min-h-10 rounded-lg bg-accent px-4 text-sm font-semibold text-[var(--accent-contrast)] disabled:opacity-50"
               >

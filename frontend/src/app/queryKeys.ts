@@ -15,6 +15,13 @@ export const queryKeys = {
     wallet: ['private', 'reservations', 'wallet'] as const,
 
     history: ['private', 'reservations', 'history'] as const,
+
+    historySubsidies: [
+      'private',
+      'reservations',
+      'history',
+      'subsidies',
+    ] as const,
   },
 
   notifications: {
@@ -93,5 +100,11 @@ export const queryKeys = {
     all: ['private', 'profile'] as const,
     details: ['private', 'profile', 'details'] as const,
     options: ['private', 'profile', 'options'] as const,
+
+    subsidyPreferences: [
+      'private',
+      'profile',
+      'subsidy-preferences',
+    ] as const,
   },
 } as const
