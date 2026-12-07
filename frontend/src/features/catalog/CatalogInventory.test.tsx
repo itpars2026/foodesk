@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import { renderWithQueryClient } from '../../test/queryClient'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 
@@ -23,7 +24,7 @@ const food = {
 function renderInventory() {
   const onChanged = vi.fn(async () => {})
 
-  render(
+  renderWithQueryClient(
     <CatalogInventory
       foods={[food]}
       sides={[]}
@@ -198,7 +199,7 @@ describe('CatalogInventory food image editing', () => {
 
 describe('CatalogInventory permissions', () => {
   it('hides food editing when change_food is not granted', async () => {
-    render(
+    renderWithQueryClient(
       <CatalogInventory
         foods={[food]}
         sides={[]}
@@ -221,7 +222,7 @@ describe('CatalogInventory permissions', () => {
   })
 
   it('allows food editing when change_food is granted', async () => {
-    render(
+    renderWithQueryClient(
       <CatalogInventory
         foods={[food]}
         sides={[]}
@@ -237,5 +238,115 @@ describe('CatalogInventory permissions', () => {
     expect(
       screen.getByRole('button', { name: 'ویرایش' }),
     ).toBeInTheDocument()
+  })
+})
+
+describe('Catalog image preview lifecycle', () => {
+  beforeEach(() => {
+    Object.defineProperty(URL, 'createObjectURL', {
+      configurable: true,
+      value: vi.fn()
+        .mockReturnValueOnce('blob:first-preview')
+        .mockReturnValueOnce('blob:second-preview'),
+    })
+
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      configurable: true,
+      value: vi.fn(),
+    })
+  })
+
+  it('releases the previous object URL after selecting another image', async () => {
+    renderWithQueryClient(
+      <CatalogInventory
+        foods={[food]}
+        sides={[]}
+        drinks={[]}
+        onChanged={vi.fn(async () => {})}
+        canEdit={{
+          foods: true,
+          sides: true,
+          drinks: true,
+        }}
+      />,
+    )
+
+    const user = await openFoodEditor()
+
+    const input = screen.getByLabelText(
+      'انتخاب تصویر جدید',
+    )
+
+    await user.upload(
+      input,
+      new File(
+        ['first-image'],
+        'first.png',
+        { type: 'image/png' },
+      ),
+    )
+
+    await user.upload(
+      input,
+      new File(
+        ['second-image'],
+        'second.png',
+        { type: 'image/png' },
+      ),
+    )
+
+    expect(
+      URL.revokeObjectURL,
+    ).toHaveBeenCalledWith(
+      'blob:first-preview',
+    )
+
+    expect(
+      screen.getByAltText('تصویر غذای آزمایشی'),
+    ).toHaveAttribute(
+      'src',
+      'blob:second-preview',
+    )
+
+    expect(
+      URL.revokeObjectURL,
+    ).not.toHaveBeenCalledWith(
+      'blob:second-preview',
+    )
+  })
+
+  it('releases the current object URL on unmount', async () => {
+    const view = renderWithQueryClient(
+      <CatalogInventory
+        foods={[food]}
+        sides={[]}
+        drinks={[]}
+        onChanged={vi.fn(async () => {})}
+        canEdit={{
+          foods: true,
+          sides: true,
+          drinks: true,
+        }}
+      />,
+    )
+
+    const user = await openFoodEditor()
+
+    await user.upload(
+      screen.getByLabelText('انتخاب تصویر جدید'),
+      new File(
+        ['temporary-image'],
+        'temporary.png',
+        { type: 'image/png' },
+      ),
+    )
+
+    view.unmount()
+
+    expect(
+      URL.revokeObjectURL,
+    ).toHaveBeenCalledWith(
+      'blob:first-preview',
+    )
   })
 })
