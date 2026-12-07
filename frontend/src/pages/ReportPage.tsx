@@ -1,7 +1,13 @@
 import { ChevronDown } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { queryKeys } from '../app/queryKeys'
 import type { FormEvent } from 'react'
-import { api, apiClient } from '../api/client'
+import {
+  useReportExport,
+} from '../features/reports/useReportExport'
+import { reportQueries } from '../features/reports/queries'
+import type { ReportDateRange } from '../features/reports/types'
 import EmptyState from '../components/ui/EmptyState'
 import ErrorMessage from '../components/ui/ErrorMessage'
 import JalaliDatePicker, { jalaliMonthStartISO } from '../components/ui/JalaliDatePicker'
@@ -10,151 +16,113 @@ import { dateToIso, formatDate } from '../utils/date'
 import { getApiMessage } from '../utils/errors'
 import { formatNumber as number } from '../utils/format'
 
-type BuildingReportDay = {
-  date: string
-  food: string
-  reserved_count: number
-  food_quantity: number
-}
-
-type BuildingReport = {
-  building_number: string
-  reserved_count: number
-  days: BuildingReportDay[]
-}
-
-type BuildingReportResponse = {
-  buildings: BuildingReport[]
-}
-
-
 export default function ReportPage() {
+  const queryClient = useQueryClient()
   const today = dateToIso(new Date())
   const firstDay = jalaliMonthStartISO(today)
 
   const [fromDate, setFromDate] = useState(firstDay)
   const [toDate, setToDate] = useState(today)
-  const [buildings, setBuildings] = useState<BuildingReport[]>([])
+  const [appliedRange, setAppliedRange] =
+    useState<ReportDateRange>({
+      from: firstDay,
+      to: today,
+    })
+
+  const reportQuery = useQuery(
+    reportQueries.buildings(
+      appliedRange.from,
+      appliedRange.to,
+    ),
+  )
+
+  const buildings = reportQuery.data?.buildings ?? []
   const [selectedNumber, setSelectedNumber] = useState<string | null>(null)
   const [expandedDay, setExpandedDay] = useState<string | null>(null)
-  const [loading, setLoading] = useState(true)
-  const [loaded, setLoaded] = useState(false)
-  const [error, setError] = useState('')
-  const [downloading, setDownloading] = useState(false)
-  const requestIdRef = useRef(0)
+  const loading =
+    reportQuery.isPending || reportQuery.isFetching
+  const loaded = reportQuery.isSuccess
+  const reportError = reportQuery.isError
+    ? getApiMessage(reportQuery.error)
+    : ''
+  const {
+    downloading,
+    error,
+    clearError,
+    download,
+  } = useReportExport()
+  const [rangeError, setRangeError] = useState('')
 
   const totalReservations = buildings.reduce(
     (sum, building) => sum + building.reserved_count,
     0,
   )
 
+  const validRange = Boolean(
+    fromDate &&
+    toDate &&
+    fromDate <= toDate
+  )
+
+  const rangeMatches =
+    fromDate === appliedRange.from &&
+    toDate === appliedRange.to
+
+  const canDownload =
+    validRange &&
+    rangeMatches &&
+    loaded &&
+    !loading &&
+    !reportError &&
+    !rangeError &&
+    !downloading
+
   async function loadReport(event?: FormEvent) {
     event?.preventDefault()
-    const requestId = ++requestIdRef.current
-    setLoading(true)
-    setError('')
 
-    try {
-      const query = new URLSearchParams({
-        from: fromDate,
-        to: toDate,
+    if (downloading) return
+
+    clearError()
+    setRangeError('')
+
+    if (!fromDate || !toDate || fromDate > toDate) {
+      setRangeError(
+        'بازه تاریخ گزارش معتبر نیست.',
+      )
+      return
+    }
+
+    setSelectedNumber(null)
+    setExpandedDay(null)
+
+    if (
+      fromDate === appliedRange.from &&
+      toDate === appliedRange.to
+    ) {
+      await queryClient.cancelQueries({
+        queryKey: queryKeys.reports.buildings(
+          appliedRange.from,
+          appliedRange.to,
+        ),
+        exact: true,
       })
 
-      const response = await api<BuildingReportResponse>(
-        `/reports/daily/buildings?${query.toString()}`,
-      )
-
-      if (requestId !== requestIdRef.current) return
-      setBuildings(response.buildings)
-      setSelectedNumber(null)
-      setExpandedDay(null)
-      setLoaded(true)
-    } catch (loadError) {
-      if (requestId === requestIdRef.current) {
-        setError(getApiMessage(loadError))
-      }
-    } finally {
-      if (requestId === requestIdRef.current) {
-        setLoading(false)
-      }
+      await reportQuery.refetch({
+        cancelRefetch: true,
+      })
+      return
     }
+
+    setAppliedRange({
+      from: fromDate,
+      to: toDate,
+    })
   }
 
-  useEffect(() => {
-    let active = true
-    const requestId = ++requestIdRef.current
-
-    const query = new URLSearchParams({
-      from: firstDay,
-      to: today,
-    })
-
-    api<BuildingReportResponse>(
-      `/reports/daily/buildings?${query.toString()}`,
-    )
-      .then((response) => {
-        if (!active || requestId !== requestIdRef.current) return
-        setBuildings(response.buildings)
-        setSelectedNumber(null)
-        setExpandedDay(null)
-        setLoaded(true)
-      })
-      .catch((loadError: unknown) => {
-        if (active && requestId === requestIdRef.current) {
-          setError(getApiMessage(loadError))
-        }
-      })
-      .finally(() => {
-        if (active && requestId === requestIdRef.current) {
-          setLoading(false)
-        }
-      })
-
-    return () => {
-      active = false
-      if (requestIdRef.current === requestId) {
-        requestIdRef.current += 1
-      }
-    }
-  }, [firstDay, today])
-
   async function downloadReport() {
-    setError('')
-    setDownloading(true)
+    if (!canDownload) return
 
-    try {
-      const response = await apiClient.get<Blob>(
-        '/reports/daily/export',
-        {
-          params: { from: fromDate, to: toDate },
-          responseType: 'blob',
-        },
-      )
-
-      const url = URL.createObjectURL(response.data)
-      const link = document.createElement('a')
-      link.href = url
-      const parts = new Intl.DateTimeFormat('en-US-u-ca-persian', {
-        timeZone: 'Asia/Tehran',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).formatToParts(new Date())
-
-      const datePart = (type: string) =>
-        parts.find((part) => part.type === type)?.value
-
-      const exportDate = `${datePart('year')}-${datePart('month')}-${datePart('day')}`
-      link.download = `food-daily-report-${exportDate}.xlsx`
-      document.body.appendChild(link)
-      link.click()
-      link.remove()
-      URL.revokeObjectURL(url)
-    } catch (downloadError) {
-      setError(getApiMessage(downloadError))
-    } finally {
-      setDownloading(false)
-    }
+    await download(appliedRange)
   }
 
   return (
@@ -183,7 +151,11 @@ export default function ReportPage() {
             از تاریخ
           </legend>
           <JalaliDatePicker
-            onChange={setFromDate}
+            onChange={(value) => {
+              setFromDate(value)
+              setRangeError('')
+              clearError()
+            }}
             required
             value={fromDate}
           />
@@ -194,7 +166,11 @@ export default function ReportPage() {
             تا تاریخ
           </legend>
           <JalaliDatePicker
-            onChange={setToDate}
+            onChange={(value) => {
+              setToDate(value)
+              setRangeError('')
+              clearError()
+            }}
             required
             value={toDate}
           />
@@ -202,7 +178,7 @@ export default function ReportPage() {
 
         <button
           className={buttonClass('primary', '')}
-          disabled={loading}
+          disabled={loading || downloading || !validRange}
           type="submit"
         >
           {loading ? 'در حال دریافت…' : 'نمایش گزارش'}
@@ -210,7 +186,7 @@ export default function ReportPage() {
 
         <button
           className={buttonClass('neutral', '')}
-          disabled={downloading}
+          disabled={!canDownload}
           onClick={() => void downloadReport()}
           type="button"
         >
@@ -218,28 +194,44 @@ export default function ReportPage() {
         </button>
       </form>
 
-      {error && (
+      {!validRange ? (
+        <p role="alert" className="mt-3 text-sm text-negative">
+          بازه تاریخ گزارش معتبر نیست.
+        </p>
+      ) : !rangeMatches && (
+        <p role="status" className="mt-3 text-sm text-muted">
+          بازه تاریخ تغییر کرده است. برای دریافت گزارش و خروجی Excel جدید،
+          ابتدا نمایش گزارش را انتخاب کنید.
+        </p>
+      )}
+
+      {(rangeError || reportError || error) && (
         <div className="mt-4">
           <ErrorMessage
-            message={error}
+            message={rangeError || reportError || error}
             onRetry={() => void loadReport()}
           />
         </div>
       )}
 
-      {loading && !loaded && (
+      {loading && (
         <p className="mt-5 text-sm text-muted" role="status">
           در حال بارگذاری گزارش ساختمان‌ها…
         </p>
       )}
 
-      {loaded && !error && (
+      {loaded && validRange && !loading && !reportError && !rangeError && (
         <div className="mt-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
             <div>
               <h2 className="m-0 text-xl font-bold text-ink">ساختمان‌ها</h2>
               <p className="mt-2 text-sm text-muted">
                 برای مشاهده جزئیات روزانه، روی ردیف هر ساختمان کلیک کن.
+              </p>
+              <p className="mt-1 text-xs text-muted">
+                بازه گزارش: {formatDate(appliedRange.from)}
+                {' تا '}
+                {formatDate(appliedRange.to)}
               </p>
             </div>
 

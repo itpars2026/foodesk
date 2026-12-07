@@ -119,7 +119,22 @@ describe('Session reservation query events', () => {
     await notifyChanged()
 
     await waitFor(() => {
-      expect(spy).toHaveBeenCalledTimes(3)
+      expect(spy).toHaveBeenCalledTimes(4)
+
+      for (const queryKey of [
+        queryKeys.reservations.weeklyRoot,
+        queryKeys.reservations.holidaysRoot,
+        queryKeys.reservations.wallet,
+        queryKeys.reports.buildingsRoot,
+      ]) {
+        expect(
+          spy.mock.calls.filter(
+            ([filters]) =>
+              JSON.stringify(filters?.queryKey) ===
+              JSON.stringify(queryKey),
+          ),
+        ).toHaveLength(1)
+      }
     })
   })
 

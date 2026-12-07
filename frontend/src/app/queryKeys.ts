@@ -50,6 +50,37 @@ export const queryKeys = {
       ['private', 'holidays', 'cancel-preview', id] as const,
   },
 
+  reports: {
+    all: ['private', 'reports'] as const,
+
+    buildingsRoot: [
+      'private',
+      'reports',
+      'buildings',
+    ] as const,
+
+    buildings: (from: string, to: string) =>
+      [
+        'private',
+        'reports',
+        'buildings',
+        from,
+        to,
+      ] as const,
+  },
+
+  groups: {
+    all: ['private', 'groups'] as const,
+    list: ['private', 'groups', 'list'] as const,
+    permissions: ['private', 'groups', 'permissions'] as const,
+    employees: ['private', 'groups', 'employees'] as const,
+
+    membersRoot: ['private', 'groups', 'members'] as const,
+
+    members: (groupId: number) =>
+      ['private', 'groups', 'members', groupId] as const,
+  },
+
   catalog: {
     all: ['private', 'catalog'] as const,
     foods: ['private', 'catalog', 'foods'] as const,

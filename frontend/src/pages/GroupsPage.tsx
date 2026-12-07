@@ -1,72 +1,36 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { RefreshCw, Shield, Users } from 'lucide-react'
 
-import {
-  listGroups,
-  listAssignablePermissions,
-} from '../features/groups/api'
-import type {
-  ManagedGroup,
-  AssignablePermission,
-} from '../features/groups/api'
+import { useGroups } from '../features/groups/useGroups'
+import { useGroupMutationLock } from '../features/groups/useGroupMutationLock'
 import CreateGroupForm from '../features/groups/CreateGroupForm'
 import EditGroupForm from '../features/groups/EditGroupForm'
 import DeleteGroupButton from '../features/groups/DeleteGroupButton'
 import GroupMembersPanel from '../features/groups/GroupMembersPanel'
-import { getApiMessage } from '../utils/errors'
 import ErrorMessage from '../components/ui/ErrorMessage'
 import LoadingRows from '../components/ui/LoadingRows'
 
 export default function GroupsPage() {
-  const [groups, setGroups] = useState<ManagedGroup[]>([])
-  const [editingGroupId, setEditingGroupId] = useState<number | null>(null)
-  const [membersGroupId, setMembersGroupId] = useState<number | null>(null)
-  const [permissions, setPermissions] = useState<AssignablePermission[]>([])
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
+  const { busy } = useGroupMutationLock()
+  const {
+    groups,
+    permissions,
+    loading,
+    refreshing,
+    ready,
+    error,
+    refreshAll,
+  } = useGroups()
+
+  const [editingGroupId, setEditingGroupId] =
+    useState<number | null>(null)
+
+  const [membersGroupId, setMembersGroupId] =
+    useState<number | null>(null)
 
   async function loadData() {
-    setLoading(true)
-    setError('')
-
-    try {
-      const [groupRows, permissionRows] = await Promise.all([
-        listGroups(),
-        listAssignablePermissions(),
-      ])
-
-      setGroups(groupRows)
-      setPermissions(permissionRows)
-    } catch (cause) {
-      setError(getApiMessage(cause))
-    } finally {
-      setLoading(false)
-    }
+    await refreshAll()
   }
-
-  useEffect(() => {
-    let active = true
-
-    Promise.all([
-      listGroups(),
-      listAssignablePermissions(),
-    ])
-      .then(([groupRows, permissionRows]) => {
-        if (!active) return
-        setGroups(groupRows)
-        setPermissions(permissionRows)
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(getApiMessage(cause))
-      })
-      .finally(() => {
-        if (active) setLoading(false)
-      })
-
-    return () => {
-      active = false
-    }
-  }, [])
 
   return (
     <section className="grid min-w-0 gap-5" dir="rtl">
@@ -86,10 +50,13 @@ export default function GroupsPage() {
         <button
           type="button"
           onClick={() => void loadData()}
-          disabled={loading}
+          disabled={loading || refreshing || busy}
           className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-line bg-surface px-4 text-sm text-ink disabled:opacity-50"
         >
-          <RefreshCw size={17} />
+          <RefreshCw
+            size={17}
+            className={refreshing ? 'animate-spin' : undefined}
+          />
           تازه‌سازی
         </button>
       </header>
@@ -118,10 +85,15 @@ export default function GroupsPage() {
             />
           </div>
 
-          <CreateGroupForm
-            permissions={permissions}
-            onCreated={loadData}
-          />
+          <fieldset
+            disabled={!ready || refreshing || busy}
+            className="contents"
+          >
+            <CreateGroupForm
+              permissions={permissions}
+              onCreated={async () => {}}
+            />
+          </fieldset>
 
           <section className="min-w-0 rounded-xl border border-line bg-surface p-4">
             <h2 className="mb-4 mt-0 text-lg font-bold text-ink">
@@ -166,6 +138,7 @@ export default function GroupsPage() {
                       <button
                         type="button"
                         className="min-h-10 rounded-lg border border-line bg-surface px-4 text-sm text-ink"
+                        disabled={busy}
                         aria-expanded={membersGroupId === group.id}
                         onClick={() =>
                           setMembersGroupId((current) =>
@@ -183,6 +156,7 @@ export default function GroupsPage() {
                           <button
                             type="button"
                             className="min-h-10 rounded-lg border border-line bg-surface px-4 text-sm text-ink"
+                            disabled={busy}
                             onClick={() =>
                               setEditingGroupId((current) =>
                                 current === group.id ? null : group.id
@@ -192,13 +166,22 @@ export default function GroupsPage() {
                             {editingGroupId === group.id ? 'بستن ویرایش' : 'ویرایش'}
                           </button>
 
-                          <DeleteGroupButton
-                            group={group}
-                            onDeleted={async () => {
-                              setEditingGroupId(null)
-                              await loadData()
-                            }}
-                          />
+                          <fieldset
+                            disabled={!ready || refreshing || busy}
+                            className="contents"
+                          >
+                            <DeleteGroupButton
+                              group={group}
+                              onDeleted={async () => {
+                                setEditingGroupId((current) =>
+                                  current === group.id ? null : current
+                                )
+                                setMembersGroupId((current) =>
+                                  current === group.id ? null : current
+                                )
+                              }}
+                            />
+                          </fieldset>
                         </>
                       )}
                     </div>
@@ -213,16 +196,22 @@ export default function GroupsPage() {
 
                     {editingGroupId === group.id && !group.is_system && (
                       <div className="w-full">
-                        <EditGroupForm
-                          key={group.id}
-                          group={group}
-                          permissions={permissions}
-                          onSaved={async () => {
-                            await loadData()
-                            setEditingGroupId(null)
-                          }}
-                          onCancel={() => setEditingGroupId(null)}
-                        />
+                        <fieldset
+                          disabled={!ready || refreshing || busy}
+                          className="contents"
+                        >
+                          <EditGroupForm
+                            key={group.id}
+                            group={group}
+                            permissions={permissions}
+                            onSaved={async () => {
+                              setEditingGroupId((current) =>
+                                current === group.id ? null : current
+                              )
+                            }}
+                            onCancel={() => setEditingGroupId(null)}
+                          />
+                        </fieldset>
                       </div>
                     )}
                   </article>

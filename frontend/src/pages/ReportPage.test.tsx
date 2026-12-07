@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { renderWithQueryClient } from '../test/queryClient'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -55,7 +56,7 @@ function mockBuildings(
 describe('Building-based daily report', () => {
   it('shows collapsed building accordions and total active reservations', async () => {
     mockBuildings()
-    render(<ReportPage />)
+    renderWithQueryClient(<ReportPage />)
 
     const first = await screen.findByRole('button', { name: /ساختمان 01/ })
     const second = screen.getByRole('button', { name: /ساختمان 02/ })
@@ -70,7 +71,7 @@ describe('Building-based daily report', () => {
   it('opens a building and its days to show reservation and food quantities', async () => {
     const user = userEvent.setup()
     mockBuildings()
-    render(<ReportPage />)
+    renderWithQueryClient(<ReportPage />)
 
     const building = await screen.findByRole('button', { name: /ساختمان 01/ })
     await user.click(building)
@@ -107,7 +108,7 @@ describe('Building-based daily report', () => {
   it('collapses a building and switches to another without keeping old day details', async () => {
     const user = userEvent.setup()
     mockBuildings()
-    render(<ReportPage />)
+    renderWithQueryClient(<ReportPage />)
 
     const first = await screen.findByRole('button', { name: /ساختمان 01/ })
     const second = screen.getByRole('button', { name: /ساختمان 02/ })
@@ -162,7 +163,7 @@ describe('Building-based daily report', () => {
       }),
     )
 
-    render(<ReportPage />)
+    renderWithQueryClient(<ReportPage />)
 
     await user.click(
       await screen.findByRole('button', {
@@ -193,7 +194,7 @@ describe('Building-based daily report', () => {
 
   it('shows an empty state when no building has active reservations', async () => {
     mockBuildings({ buildings: [] })
-    render(<ReportPage />)
+    renderWithQueryClient(<ReportPage />)
 
     expect(
       await screen.findByText('رزروی برای ساختمان‌ها ثبت نشده'),
@@ -216,7 +217,7 @@ describe('Building-based daily report', () => {
       ),
     )
 
-    render(<ReportPage />)
+    renderWithQueryClient(<ReportPage />)
 
     expect(
       await screen.findByText('خطا در دریافت گزارش ساختمان‌ها'),
@@ -261,7 +262,7 @@ describe('Building-based daily report', () => {
       }),
     )
 
-    render(<ReportPage />)
+    renderWithQueryClient(<ReportPage />)
 
     await waitFor(() => {
       expect(requests).toBe(1)

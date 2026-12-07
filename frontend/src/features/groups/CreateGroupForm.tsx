@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
 
-import { createGroup } from './api'
+import { useGroupMutations } from './mutations'
+import { useGroupMutationGuard } from './useGroupMutationGuard'
 import type { AssignablePermission } from './api'
 import { getApiMessage } from '../../utils/errors'
 import ErrorMessage from '../../components/ui/ErrorMessage'
@@ -17,7 +18,10 @@ export default function CreateGroupForm({
 }: Props) {
   const [name, setName] = useState('')
   const [selectedIds, setSelectedIds] = useState<number[]>([])
-  const [submitting, setSubmitting] = useState(false)
+  const mutations = useGroupMutations()
+  const guard = useGroupMutationGuard()
+  const submitting = mutations.create.isPending
+  const busy = guard.busy
   const [error, setError] = useState('')
 
   const permissionGroups = permissions.reduce<
@@ -44,7 +48,7 @@ export default function CreateGroupForm({
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
 
-    if (submitting) return
+    if (busy || !guard.canUpdateUI()) return
 
     const trimmedName = name.trim()
 
@@ -53,22 +57,38 @@ export default function CreateGroupForm({
       return
     }
 
-    setSubmitting(true)
+    if (
+      selectedIds.some(
+        (id) => !permissions.some(
+          (permission) => permission.id === id
+        )
+      )
+    ) {
+      setError('فهرست مجوزها تغییر کرده است. انتخاب‌ها را بررسی کنید.')
+      return
+    }
+
+    if (!guard.acquire()) return
+
     setError('')
 
     try {
-      await createGroup({
+      await mutations.create.mutateAsync({
         name: trimmedName,
         permissions: selectedIds,
       })
+
+      if (!guard.canUpdateUI()) return
 
       setName('')
       setSelectedIds([])
       await onCreated()
     } catch (cause) {
-      setError(getApiMessage(cause))
+      if (guard.canUpdateUI()) {
+        setError(getApiMessage(cause))
+      }
     } finally {
-      setSubmitting(false)
+      guard.release()
     }
   }
 
@@ -90,6 +110,7 @@ export default function CreateGroupForm({
           <input
             aria-label="نام گروه جدید"
             className="min-h-11 rounded-lg border border-line bg-surface px-3 text-ink"
+            disabled={busy}
             maxLength={150}
             required
             value={name}
@@ -98,7 +119,7 @@ export default function CreateGroupForm({
           />
         </label>
 
-        <fieldset className="grid gap-4 rounded-xl border border-line p-4">
+        <fieldset disabled={busy} className="grid gap-4 rounded-xl border border-line p-4">
           <legend className="px-2 text-sm font-bold text-ink">
             مجوزهای گروه
           </legend>
@@ -154,7 +175,7 @@ export default function CreateGroupForm({
 
           <button
             type="submit"
-            disabled={submitting}
+            disabled={busy}
             className="min-h-11 rounded-lg bg-accent px-5 text-sm font-bold text-white disabled:opacity-50"
           >
             {submitting ? 'در حال ثبت…' : 'ایجاد گروه'}

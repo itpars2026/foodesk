@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
+import { renderWithQueryClient } from '../test/queryClient'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 
@@ -55,7 +56,7 @@ describe('GroupsPage', () => {
       }),
     )
 
-    render(<GroupsPage />)
+    renderWithQueryClient(<GroupsPage />)
 
     expect(
       await screen.findByText('Employee')
@@ -153,7 +154,7 @@ describe('GroupsPage editing', () => {
       }),
     )
 
-    render(<GroupsPage />)
+    renderWithQueryClient(<GroupsPage />)
 
     const employee = await screen.findByText('Employee')
     const employeeRow = employee.closest('article')

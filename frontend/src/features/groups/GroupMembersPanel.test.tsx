@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import { renderWithQueryClient } from '../../test/queryClient'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
 
@@ -41,7 +42,7 @@ describe('GroupMembersPanel', () => {
       ),
     )
 
-    render(<GroupMembersPanel group={customGroup} />)
+    renderWithQueryClient(<GroupMembersPanel group={customGroup} />)
 
     expect(
       await screen.findByText('Ali Ahmadi')
@@ -78,7 +79,7 @@ describe('GroupMembersPanel', () => {
       }),
     )
 
-    render(<GroupMembersPanel group={customGroup} />)
+    renderWithQueryClient(<GroupMembersPanel group={customGroup} />)
 
     const user = userEvent.setup()
 
@@ -89,7 +90,7 @@ describe('GroupMembersPanel', () => {
     await user.type(search, '001234')
 
     await user.click(
-      screen.getByRole('button', {
+      await screen.findByRole('button', {
         name: /001234.*Ali Ahmadi/,
       })
     )
@@ -125,7 +126,7 @@ describe('GroupMembersPanel', () => {
       }),
     )
 
-    render(<GroupMembersPanel group={customGroup} />)
+    renderWithQueryClient(<GroupMembersPanel group={customGroup} />)
 
     const user = userEvent.setup()
 
@@ -157,7 +158,7 @@ describe('GroupMembersPanel', () => {
       }),
     )
 
-    render(
+    renderWithQueryClient(
       <GroupMembersPanel
         group={{
           id: 1,
@@ -199,7 +200,7 @@ describe('GroupMembersPanel', () => {
       ),
     )
 
-    render(<GroupMembersPanel group={customGroup} />)
+    renderWithQueryClient(<GroupMembersPanel group={customGroup} />)
 
     const user = userEvent.setup()
 
@@ -211,7 +212,7 @@ describe('GroupMembersPanel', () => {
     )
 
     await user.click(
-      screen.getByRole('button', {
+      await screen.findByRole('button', {
         name: /001234.*Ali Ahmadi/,
       })
     )
@@ -241,7 +242,7 @@ describe('GroupMembersPanel partial loading failure', () => {
       ),
     )
 
-    render(<GroupMembersPanel group={customGroup} />)
+    renderWithQueryClient(<GroupMembersPanel group={customGroup} />)
 
     expect(
       await screen.findByText('Ali Ahmadi')
@@ -285,7 +286,7 @@ describe('GroupMembersPanel membership safety', () => {
       }),
     )
 
-    render(<GroupMembersPanel group={customGroup} />)
+    renderWithQueryClient(<GroupMembersPanel group={customGroup} />)
 
     expect(
       await screen.findByText(

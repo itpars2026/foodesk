@@ -1,6 +1,8 @@
 import { useState } from 'react'
 
-import { deleteGroup } from './api'
+import { useGroupMutations } from './mutations'
+import { useGroupMutationGuard } from './useGroupMutationGuard'
+import { useSessionMutationScope } from '../../app/sessionMutationScope'
 import type { ManagedGroup } from './api'
 import { getApiMessage } from '../../utils/errors'
 
@@ -11,25 +13,43 @@ type Props = {
 
 export default function DeleteGroupButton({ group, onDeleted }: Props) {
   const [confirming, setConfirming] = useState(false)
-  const [deleting, setDeleting] = useState(false)
+  const mutations = useGroupMutations()
+  const guard = useGroupMutationGuard()
+  const scope = useSessionMutationScope()
+  const deleting = mutations.remove.isPending
+  const busy = guard.busy
   const [error, setError] = useState('')
 
   if (group.is_system) return null
 
   async function handleDelete() {
-    if (!confirming || deleting || group.is_system) return
+    if (
+      !confirming ||
+      busy ||
+      group.is_system ||
+      !guard.canUpdateUI()
+    ) return
 
-    setDeleting(true)
+    if (!guard.acquire()) return
+
     setError('')
 
     try {
-      await deleteGroup(group.id)
-      await onDeleted()
-      setConfirming(false)
+      await mutations.remove.mutateAsync(group.id)
+
+      if (scope.isActive()) {
+        await onDeleted()
+      }
+
+      if (guard.canUpdateUI()) {
+        setConfirming(false)
+      }
     } catch (cause) {
-      setError(getApiMessage(cause))
+      if (guard.canUpdateUI()) {
+        setError(getApiMessage(cause))
+      }
     } finally {
-      setDeleting(false)
+      guard.release()
     }
   }
 
@@ -39,6 +59,7 @@ export default function DeleteGroupButton({ group, onDeleted }: Props) {
         <button
           type="button"
           className="min-h-10 rounded-lg border border-negative px-4 text-sm text-negative"
+          disabled={busy}
           onClick={() => setConfirming(true)}
         >
           حذف گروه
@@ -53,7 +74,7 @@ export default function DeleteGroupButton({ group, onDeleted }: Props) {
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              disabled={deleting}
+              disabled={busy}
               className="min-h-10 rounded-lg bg-negative px-4 text-sm text-white disabled:opacity-50"
               onClick={() => void handleDelete()}
             >
@@ -62,7 +83,7 @@ export default function DeleteGroupButton({ group, onDeleted }: Props) {
 
             <button
               type="button"
-              disabled={deleting}
+              disabled={busy}
               className="min-h-10 rounded-lg border border-line px-4 text-sm text-ink"
               onClick={() => setConfirming(false)}
             >
