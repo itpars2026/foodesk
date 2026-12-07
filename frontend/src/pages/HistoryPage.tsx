@@ -1,7 +1,8 @@
-import { useEffect, useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { historyQueries } from '../features/history/queries'
 import { Download } from 'lucide-react'
 
-import { api, apiClient, RESERVATIONS_CHANGED_EVENT } from '../api/client'
+import { useHistoryExport } from '../features/history/useHistoryExport'
 import { useBranding } from '../app/branding'
 import type { Reservation, ReservationItem } from '../api/types'
 import EmptyState from '../components/ui/EmptyState'
@@ -177,12 +178,6 @@ function ReservationVersion({
   )
 }
 
-type HistorySubsidiesResponse = {
-  months: {
-    jalali_month: string
-    status: 'دریافت یارانه' | 'پرداخت آزاد' | 'بدون سفارش'
-  }[]
-}
 
 type MonthGroup = {
   key: number
@@ -313,129 +308,48 @@ function MonthlyMetric({
 export default function HistoryPage() {
   const { features } = useBranding()
   const subsidyEnabled = features.monthly_subsidy_enabled
-  const [reservations, setReservations] = useState<Reservation[]>([])
-  const [subsidyStatuses, setSubsidyStatuses] = useState<Record<string, string>>({})
-  const [loading, setLoading] = useState(true)
-  const [error, setError] = useState('')
-  const [exporting, setExporting] = useState(false)
+  const historyQuery = useQuery(
+    historyQueries.reservations(),
+  )
 
-  useEffect(() => {
-    let active = true
-    let requestId = 0
+  const subsidyQuery = useQuery(
+    historyQueries.subsidies(subsidyEnabled),
+  )
 
-    const refreshReservations = () => {
-      const currentRequest = ++requestId
-      setLoading(true)
-      setError('')
+  const reservations = historyQuery.data ?? []
 
-      api<Reservation[]>('/reservations')
-        .then((data) => {
-          if (active && currentRequest === requestId) {
-            setReservations(data)
-          }
-        })
-        .catch((loadError: unknown) => {
-          if (active && currentRequest === requestId) {
-            setError(getApiMessage(loadError))
-          }
-        })
-        .finally(() => {
-          if (active && currentRequest === requestId) {
-            setLoading(false)
-          }
-        })
-    }
-
-    refreshReservations()
-
-    window.addEventListener(
-      RESERVATIONS_CHANGED_EVENT,
-      refreshReservations,
-    )
-
-    return () => {
-      active = false
-      requestId += 1
-      window.removeEventListener(
-        RESERVATIONS_CHANGED_EVENT,
-        refreshReservations,
-      )
-    }
-  }, [])
-
-  useEffect(() => {
-    if (!subsidyEnabled) {
-      return
-    }
-
-    let active = true
-
-    api<HistorySubsidiesResponse>('/reservations/history-subsidies')
-      .then((data) => {
-        if (!active) return
-
-        setSubsidyStatuses(
-          Object.fromEntries(
-            data.months.map((month) => [
-              month.jalali_month,
-              month.status,
-            ]),
-          ),
+  const subsidyStatuses =
+    subsidyEnabled &&
+    subsidyQuery.isSuccess
+      ? Object.fromEntries(
+          subsidyQuery.data.months.map(month => [
+            month.jalali_month,
+            month.status,
+          ]),
         )
-      })
-      .catch(() => {
-        // Reservation history remains available if subsidy status fails.
-        if (active) setSubsidyStatuses({})
-      })
+      : {}
 
-    return () => {
-      active = false
-    }
-  }, [subsidyEnabled])
+  const loading = historyQuery.isFetching
+
+  const {
+    downloading: exporting,
+    error: exportError,
+    download,
+  } = useHistoryExport()
+
+  const error = historyQuery.error
+    ? getApiMessage(historyQuery.error)
+    : exportError
 
   async function downloadHistory() {
-    if (exporting) return
+    if (
+      exporting ||
+      historyQuery.isFetching ||
+      !historyQuery.isSuccess ||
+      reservations.length === 0
+    ) return
 
-    setExporting(true)
-
-    try {
-      const response = await apiClient.get<Blob>(
-        '/reservations/history-export',
-        { responseType: 'blob' },
-      )
-
-      const disposition = response.headers['content-disposition']
-
-      // Backend sends: attachment; filename="001004-1405-09.xlsx"
-      const filenameMatch = typeof disposition === 'string'
-        ? disposition.match(/filename="?([^";]+)"?/i)
-        : null
-
-      const filename = filenameMatch?.[1]?.trim()
-
-      // Accept only the agreed personnel ID + Jalali month format.
-      const safeFilename = filename &&
-        /^[a-zA-Z0-9_-]+-[0-9]{4}-(0[1-9]|1[0-2])\.xlsx$/.test(filename)
-        ? filename
-        : 'reservation-history.xlsx'
-
-      const objectUrl = URL.createObjectURL(response.data)
-      const anchor = document.createElement('a')
-
-      try {
-        anchor.href = objectUrl
-        anchor.download = safeFilename
-        document.body.appendChild(anchor)
-        anchor.click()
-        anchor.remove()
-      } finally {
-        window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000)
-      }
-    } catch (downloadError) {
-      setError(getApiMessage(downloadError))
-    } finally {
-      setExporting(false)
-    }
+    await download()
   }
 
   const months = groupByPersianMonth(reservations)
@@ -461,7 +375,12 @@ export default function HistoryPage() {
           aria-label="دانلود Excel تمام سوابق"
           title="دانلود Excel تمام سوابق"
           onClick={() => void downloadHistory()}
-          disabled={loading || exporting || reservations.length === 0}
+          disabled={
+            loading ||
+            exporting ||
+            !historyQuery.isSuccess ||
+            reservations.length === 0
+          }
           className="absolute left-0 top-0 inline-flex min-h-11 items-center gap-2 rounded-xl border border-line bg-surface px-3 py-2 text-sm font-semibold text-accent shadow-sm transition-colors hover:bg-raised disabled:cursor-not-allowed disabled:opacity-50"
         >
           <Download size={17} aria-hidden="true" />

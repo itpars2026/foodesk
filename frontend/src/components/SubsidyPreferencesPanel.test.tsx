@@ -1,4 +1,5 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { renderWithQueryClient } from '../test/queryClient'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it } from 'vitest'
@@ -51,7 +52,7 @@ function mockPreferences(
 
 async function openConfirmation() {
   const user = userEvent.setup()
-  render(<SubsidyPreferencesPanel />)
+  renderWithQueryClient(<SubsidyPreferencesPanel />)
 
   const checkboxes = await screen.findAllByRole('checkbox')
   await user.click(checkboxes[0])

@@ -41,6 +41,8 @@ describe('Session reservation query events', () => {
       queryKeys.reservations.holidays('2026-12-05'),
       queryKeys.reservations.holidays('2026-12-12'),
       queryKeys.reservations.wallet,
+      queryKeys.reservations.history,
+      queryKeys.reservations.historySubsidies,
     ]
 
     for (const key of keys) {
@@ -119,13 +121,14 @@ describe('Session reservation query events', () => {
     await notifyChanged()
 
     await waitFor(() => {
-      expect(spy).toHaveBeenCalledTimes(4)
+      expect(spy).toHaveBeenCalledTimes(5)
 
       for (const queryKey of [
         queryKeys.reservations.weeklyRoot,
         queryKeys.reservations.holidaysRoot,
         queryKeys.reservations.wallet,
         queryKeys.reports.buildingsRoot,
+        queryKeys.reservations.history,
       ]) {
         expect(
           spy.mock.calls.filter(

@@ -394,7 +394,7 @@ export default function App() {
           <Routes>
           <Route path="/reservations" element={<WeekPage />} />
           <Route path="/history" element={<HistoryPage />} />
-          <Route path="/profile" element={<ProfilePage />} />
+          <Route path="/profile" element={<ProfilePage user={user} />} />
           <Route path="/management/groups" element={<GroupsPage />} />
           <Route
             path="/reports"

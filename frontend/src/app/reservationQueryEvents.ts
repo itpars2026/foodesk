@@ -32,6 +32,11 @@ export async function invalidateReservationQueries(
       client,
       queryKeys.reports.buildingsRoot,
     ),
+
+    invalidateFresh(
+      client,
+      queryKeys.reservations.history,
+    ),
   ])
 }
 

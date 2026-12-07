@@ -1,4 +1,4 @@
-import { act, render, screen, within } from '@testing-library/react'
+import { act, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { HttpResponse, http } from 'msw'
 import { describe, expect, it, vi } from 'vitest'
@@ -10,6 +10,8 @@ import type { Reservation, ReservationItem } from '../api/types'
 import { mockSubsidyFeature, renderWithBranding } from '../test/featureFlags'
 import { server } from '../test/server'
 import HistoryPage from './HistoryPage'
+import { SessionQueryProvider } from '../app/sessionQueryProvider'
+import { renderWithQueryClient } from '../test/queryClient'
 
 const baseItem: ReservationItem = {
   id: 501,
@@ -94,7 +96,7 @@ describe('HistoryPage reservation snapshots', () => {
       total_price: 291_000,
     }])
 
-    render(<HistoryPage />)
+    renderWithQueryClient(<HistoryPage />)
 
     expect(await screen.findByText('قورمه سبزی')).toBeInTheDocument()
     expect(screen.getByText('رزرو فعال')).toBeInTheDocument()
@@ -172,7 +174,7 @@ describe('HistoryPage reservation snapshots', () => {
       total_price: 0,
     }])
 
-    render(<HistoryPage />)
+    renderWithQueryClient(<HistoryPage />)
 
     expect(await screen.findByText('زرشک پلو')).toBeInTheDocument()
     expect(screen.getByText('لغو شده')).toBeInTheDocument()
@@ -239,7 +241,11 @@ describe('HistoryPage reservation snapshots', () => {
       }),
     )
 
-    renderWithBranding(<HistoryPage />)
+    renderWithBranding(
+      <SessionQueryProvider userId={1}>
+        <HistoryPage />
+      </SessionQueryProvider>,
+    )
 
     expect(
       await screen.findByText('غذای آزمایشی'),
@@ -290,7 +296,11 @@ describe('HistoryPage reservation snapshots', () => {
     )
 
     mockSubsidyFeature(true)
-    renderWithBranding(<HistoryPage />)
+    renderWithBranding(
+      <SessionQueryProvider userId={1}>
+        <HistoryPage />
+      </SessionQueryProvider>,
+    )
 
     expect(
       await screen.findByText(status),
@@ -318,7 +328,7 @@ describe('HistoryPage reservation snapshots', () => {
       ),
     )
 
-    render(<HistoryPage />)
+    renderWithQueryClient(<HistoryPage />)
 
     expect(
       await screen.findByText('غذای آزمایشی'),
@@ -365,7 +375,7 @@ describe('HistoryPage reservation snapshots', () => {
       }),
     )
 
-    render(<HistoryPage />)
+    renderWithQueryClient(<HistoryPage />)
 
     expect(await screen.findByText(
       'غذای تست تازه‌سازی',
@@ -414,7 +424,7 @@ describe('HistoryPage reservation snapshots', () => {
       )
 
     try {
-      render(<HistoryPage />)
+      renderWithQueryClient(<HistoryPage />)
 
       await waitFor(() => {
         expect(apiSpy).toHaveBeenCalledTimes(1)
@@ -477,7 +487,7 @@ describe('HistoryPage reservation snapshots', () => {
       }),
     )
 
-    render(<HistoryPage />)
+    renderWithQueryClient(<HistoryPage />)
 
     expect(await screen.findByText(
       'رزرو محفوظ آزمایشی',
@@ -511,5 +521,110 @@ describe('HistoryPage reservation snapshots', () => {
         'رزرو محفوظ آزمایشی',
       )).toBeInTheDocument()
     })
+  })
+})
+
+describe('History Excel final UI eligibility', () => {
+  it('blocks Excel after a failed history refresh and enables it after recovery', async () => {
+    const reservations: Reservation[] = [{
+      id: 301,
+      menu: 101,
+      menu_date: '2026-11-12',
+      food_name: 'قورمه سبزی',
+      status: 'res',
+      current_item: baseItem,
+      history: [baseItem],
+      total_price: 200_000,
+    }]
+
+    let failed = false
+    let historyRequests = 0
+    let exportRequests = 0
+
+    server.use(
+      http.get('*/api/v1/reservations', () => {
+        historyRequests += 1
+
+        return failed
+          ? HttpResponse.json(
+              { detail: 'Unavailable' },
+              { status: 503 },
+            )
+          : HttpResponse.json(reservations)
+      }),
+
+      http.get(
+        '*/api/v1/reservations/history-export',
+        () => {
+          exportRequests += 1
+
+          return new HttpResponse(
+            new Uint8Array([80, 75, 3, 4]),
+          )
+        },
+      ),
+    )
+
+    const { queryClient } =
+      renderWithQueryClient(<HistoryPage />)
+
+    await screen.findByText('قورمه سبزی')
+
+    const excelButton = () =>
+      screen.getByRole('button', {
+        name: 'دانلود Excel تمام سوابق',
+      })
+
+    expect(excelButton()).toBeEnabled()
+
+    failed = true
+
+    await act(async () => {
+      window.dispatchEvent(
+        new Event(RESERVATIONS_CHANGED_EVENT),
+      )
+    })
+
+    await waitFor(() => {
+      expect(historyRequests).toBe(2)
+      expect(excelButton()).toBeDisabled()
+    })
+
+    await waitFor(() => {
+      expect(
+        queryClient.getQueryState([
+          'private',
+          'reservations',
+          'history',
+        ])?.status,
+      ).toBe('error')
+    })
+
+    await userEvent.setup().click(excelButton())
+
+    expect(exportRequests).toBe(0)
+
+    console.info(
+      'HISTORY_EXCEL_FAILED_REFRESH_BLOCKED=SUCCESS',
+    )
+
+    failed = false
+
+    await act(async () => {
+      window.dispatchEvent(
+        new Event(RESERVATIONS_CHANGED_EVENT),
+      )
+    })
+
+    await waitFor(() => {
+      expect(historyRequests).toBe(3)
+      expect(excelButton()).toBeEnabled()
+    })
+
+    expect(exportRequests).toBe(0)
+
+    console.info(
+      'HISTORY_EXCEL_REFRESH_RECOVERY=SUCCESS',
+    )
   })
 })
