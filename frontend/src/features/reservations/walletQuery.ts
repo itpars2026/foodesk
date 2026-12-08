@@ -1,9 +1,9 @@
 import { queryOptions } from '@tanstack/react-query'
 
-import { api } from '../../api/client'
-import { queryKeys } from '../../app/queryKeys'
+import { api } from '@/api/client'
+import { queryKeys } from '@/app/queryKeys'
 
-export type WalletSummary = {
+type WalletSummary = {
   month: string
   spent_toman: number
   reservation_count: number

@@ -1,13 +1,13 @@
 import { queryOptions } from '@tanstack/react-query'
 
-import { api } from '../../api/client'
+import { api } from '@/api/client'
 
 import type {
   Profile,
   ProfileOptions,
-} from '../../api/types'
+} from '@/api/types'
 
-import { queryKeys } from '../../app/queryKeys'
+import { queryKeys } from '@/app/queryKeys'
 
 const profileQueryPolicy = {
   gcTime: 5 * 60 * 1000,

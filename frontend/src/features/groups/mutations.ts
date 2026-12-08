@@ -3,11 +3,11 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 
-import { queryKeys } from '../../app/queryKeys'
+import { queryKeys } from '@/app/queryKeys'
 
 import {
   useSessionMutationScope,
-} from '../../app/sessionMutationScope'
+} from '@/app/sessionMutationScope'
 
 import {
   createGroup,
@@ -25,12 +25,12 @@ import {
   invalidateGroupMembership,
 } from './invalidation'
 
-export type GroupUpdateInput = {
+type GroupUpdateInput = {
   groupId: number
   payload: Partial<GroupPayload>
 }
 
-export type GroupMembershipInput = {
+type GroupMembershipInput = {
   groupId: number
   userId: number
 }

@@ -1,4 +1,5 @@
-import { apiClient } from '../../api/client'
+import { downloadBlob } from '@/utils/downloadBlob'
+import { apiClient } from '@/api/client'
 
 import type { ReportDateRange } from './types'
 
@@ -48,18 +49,5 @@ export function reportExcelFilename(
 }
 
 export function saveReportExcel(blob: Blob): void {
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-
-  try {
-    link.href = url
-    link.download = reportExcelFilename()
-
-    document.body.appendChild(link)
-
-    link.click()
-  } finally {
-    link.remove()
-    URL.revokeObjectURL(url)
-  }
+  downloadBlob(blob, reportExcelFilename)
 }

@@ -6,20 +6,20 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-import type { WeeklyMenu } from '../api/types'
-import EmptyState from '../components/ui/EmptyState'
-import ErrorMessage from '../components/ui/ErrorMessage'
-import WeekSkeleton from '../components/ui/WeekSkeleton'
-import ReservationDialog from '../components/reservations/ReservationDialog'
-import { buttonClass, iconButtonClass } from '../components/ui/buttonStyles'
-import { addDays, dateToIso, formatDate, formatWeekday, getWeekStart } from '../utils/date'
+import type { WeeklyMenu } from '@/api/types'
+import EmptyState from '@/components/ui/EmptyState'
+import ErrorMessage from '@/components/ui/ErrorMessage'
+import WeekSkeleton from '@/components/ui/WeekSkeleton'
+import ReservationDialog from '@/features/reservations/components/ReservationDialog'
+import { buttonClass, iconButtonClass } from '@/components/ui/buttonStyles'
+import { addDays, dateToIso, formatDate, formatWeekday, getWeekStart } from '@/utils/date'
 import {
   useWeeklyReservations,
-} from '../features/reservations/useWeeklyReservations'
+} from '@/features/reservations/hooks/useWeeklyReservations'
 import type {
   WeeklyHoliday,
-} from '../features/reservations/queries'
-import { formatMoney, formatNumber } from '../utils/format'
+} from '@/features/reservations/queries'
+import { formatMoney, formatNumber } from '@/utils/format'
 
 
 

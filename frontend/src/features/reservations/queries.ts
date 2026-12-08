@@ -1,10 +1,10 @@
 import { queryOptions } from '@tanstack/react-query'
 
-import { api } from '../../api/client'
+import { api } from '@/api/client'
 import type {
   WeeklyMenu,
-} from '../../api/types'
-import { queryKeys } from '../../app/queryKeys'
+} from '@/api/types'
+import { queryKeys } from '@/app/queryKeys'
 
 export type WeeklyHoliday = {
   date: string
@@ -37,4 +37,4 @@ export const reservationQueries = {
 
 export {
   catalogQueries as reservationCatalogQueries,
-} from '../catalog/queries'
+} from '@/features/catalog/queries'

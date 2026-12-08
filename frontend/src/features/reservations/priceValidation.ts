@@ -1,7 +1,7 @@
 import type {
   CatalogItem,
   WeeklyMenu,
-} from '../../api/types'
+} from '@/api/types'
 
 type Quantities = Record<number, number>
 

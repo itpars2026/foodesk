@@ -15,23 +15,23 @@ import { useEffect, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
   useWalletSummary,
-} from '../../features/reservations/useWalletSummary'
+} from '@/features/reservations/hooks/useWalletSummary'
 import {
   useNotificationUnreadCount,
-} from '../../features/notifications/useNotificationUnreadCount'
-import type { User } from '../../api/types'
-import { formatMoney } from '../../utils/format'
-import type { Page } from '../../app/navigation'
-import { canSeeReport, canAccessCatalog } from '../../app/permissions'
-import { iconButtonClass } from '../ui/buttonStyles'
+} from '@/features/notifications/hooks/useNotificationUnreadCount'
+import type { User } from '@/api/types'
+import { formatMoney } from '@/utils/format'
+import type { Page } from '@/app/navigation'
+import { canSeeReport, canAccessCatalog } from '@/app/permissions'
+import { iconButtonClass } from '@/components/ui/buttonStyles'
 import BrandMark from './BrandMark'
-import NotificationBell from '../notifications/NotificationBell'
-import { useBranding } from '../../app/branding'
+import NotificationBell from '@/features/notifications/components/NotificationBell'
+import { useBranding } from '@/app/branding'
 import {
   getCurrentTheme,
   THEME_CHANGED_EVENT,
   toggleTheme,
-} from '../../app/theme'
+} from '@/app/theme'
 
 
 

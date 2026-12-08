@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query'
 
-import { api } from '../../api/client'
-import { queryKeys } from '../../app/queryKeys'
+import { api } from '@/api/client'
+import { queryKeys } from '@/app/queryKeys'
 
 import type {
   BuildingReportResponse,

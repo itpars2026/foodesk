@@ -1,4 +1,4 @@
-import type { CatalogItem } from '../../api/types'
+import type { CatalogItem } from '@/api/types'
 
 export type CatalogOptionKind = 'sides' | 'drinks'
 

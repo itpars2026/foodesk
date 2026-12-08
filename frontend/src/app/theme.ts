@@ -1,4 +1,4 @@
-export type Theme = 'light' | 'dark'
+type Theme = 'light' | 'dark'
 
 export const THEME_STORAGE_KEY = 'pi-food:theme'
 export const THEME_CHANGED_EVENT = 'pi-food:theme-changed'

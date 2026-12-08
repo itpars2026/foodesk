@@ -10,17 +10,13 @@ export type User = {
   permissions: string[]
 }
 
-export type ImageData = {
+type ImageData = {
   url: string
   alt: string
 }
 
-export type CatalogSelection = {
-  id: number
-  quantity: number
-}
 
-export type ReservationSideItem = {
+type ReservationSideItem = {
   side: number
   side_name: string
   quantity: number
@@ -28,7 +24,7 @@ export type ReservationSideItem = {
   total_price: number
 }
 
-export type ReservationDrinkItem = {
+type ReservationDrinkItem = {
   drink: number
   drink_name: string
   quantity: number
@@ -86,7 +82,7 @@ export type MenuCategory = {
   is_active: boolean
 }
 
-export type MenuStatus = 'avl' | 'res' | 'can' | 'hol'
+type MenuStatus = 'avl' | 'res' | 'can' | 'hol'
 
 export type WeeklyMenu = {
   status?: MenuStatus
@@ -104,14 +100,6 @@ export type WeeklyMenu = {
   holiday_description: string | null
 }
 
-export type DailyReport = {
-  date: string
-  food: string
-  reserved_count: number
-  cancelled_count: number
-  food_quantity: number
-  total_toman: number
-}
 
 
 
@@ -165,14 +153,4 @@ export type SubsidyPreferenceMonth = {
   receive_subsidy: boolean
   can_change: boolean
   deadline: string
-}
-
-export type SubsidyPreferencesResponse = {
-  months: SubsidyPreferenceMonth[]
-}
-
-export type SubsidyPreferenceUpdate = {
-  jalali_year: number
-  jalali_month: number
-  receive_subsidy: boolean
 }

@@ -1,7 +1,7 @@
 import { Minus, Plus, Trash2 } from 'lucide-react'
 
-import type { CatalogItem } from '../../api/types'
-import { formatMoney } from '../../utils/format'
+import type { CatalogItem } from '@/api/types'
+import { formatMoney } from '@/utils/format'
 
 export type CatalogQuantities = Record<number, number>
 

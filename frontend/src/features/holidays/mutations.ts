@@ -3,19 +3,19 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   api,
   RESERVATIONS_CHANGED_EVENT,
-} from '../../api/client'
+} from '@/api/client'
 
-import { queryKeys } from '../../app/queryKeys'
-import { invalidateNotificationInbox } from '../notifications/invalidation'
-import { invalidateFresh } from '../../app/queryInvalidation'
-import { useSessionMutationScope } from '../../app/sessionMutationScope'
+import { queryKeys } from '@/app/queryKeys'
+import { invalidateNotificationInbox } from '@/features/notifications/invalidation'
+import { invalidateFresh } from '@/app/queryInvalidation'
+import { useSessionMutationScope } from '@/app/sessionMutationScope'
 
-export type CreateHolidayPayload = {
+type CreateHolidayPayload = {
   date: string
   description: string
 }
 
-export type CancelHolidayResponse = {
+type CancelHolidayResponse = {
   restored_count: number
 }
 
