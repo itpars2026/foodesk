@@ -1,4 +1,5 @@
-import { apiClient } from '../../api/client'
+import { downloadBlob } from '@/utils/downloadBlob'
+import { apiClient } from '@/api/client'
 
 export type HistoryExcelFile = {
   blob: Blob
@@ -46,22 +47,9 @@ export async function fetchHistoryExcel(
 export function saveHistoryExcel(
   file: HistoryExcelFile,
 ): void {
-  const anchor = document.createElement('a')
-  const objectUrl = URL.createObjectURL(file.blob)
-
-  try {
-    anchor.href = objectUrl
-    anchor.download = file.filename
-
-    document.body.appendChild(anchor)
-
-    anchor.click()
-  } finally {
-    anchor.remove()
-
-    window.setTimeout(
-      () => URL.revokeObjectURL(objectUrl),
-      1000,
-    )
-  }
+  downloadBlob(
+    file.blob,
+    file.filename,
+    1000,
+  )
 }

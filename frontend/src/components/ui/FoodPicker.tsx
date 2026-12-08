@@ -1,7 +1,7 @@
 import { useId, useRef } from 'react'
 import { Check, ChevronDown, X } from 'lucide-react'
-import type { CatalogItem } from '../../api/types'
-import { formatMoney } from '../../utils/format'
+import type { CatalogItem } from '@/api/types'
+import { formatMoney } from '@/utils/format'
 
 type FoodItem = CatalogItem & {
   container_price: number

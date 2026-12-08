@@ -3,7 +3,7 @@ import type { QueryClient } from '@tanstack/react-query'
 
 import {
   RESERVATIONS_CHANGED_EVENT,
-} from '../api/client'
+} from '@/api/client'
 
 import { invalidateFresh } from './queryInvalidation'
 import { queryKeys } from './queryKeys'

@@ -1,12 +1,12 @@
 import { useMutation } from '@tanstack/react-query'
 
-import { api } from '../../api/client'
-import type { Reservation } from '../../api/types'
+import { api } from '@/api/client'
+import type { Reservation } from '@/api/types'
 import {
   useSessionMutationScope,
-} from '../../app/sessionMutationScope'
+} from '@/app/sessionMutationScope'
 
-export type ReservationPayload = {
+type ReservationPayload = {
   building?: number
   food_quantity: number
   sides: {
@@ -28,7 +28,7 @@ export type CreateReservationPayload = {
   )[]
 }
 
-export type UpdateReservationPayload = {
+type UpdateReservationPayload = {
   id: number
   item: ReservationPayload
 }

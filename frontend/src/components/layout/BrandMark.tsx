@@ -1,5 +1,5 @@
 import { Utensils } from 'lucide-react'
-import { useBranding } from '../../app/branding'
+import { useBranding } from '@/app/branding'
 
 type BrandVariant = 'default' | 'login' | 'sidebar' | 'mobile'
 

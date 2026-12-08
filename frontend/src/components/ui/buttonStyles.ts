@@ -1,11 +1,11 @@
-export type ButtonVariant =
+type ButtonVariant =
   | 'primary'
   | 'secondary'
   | 'disabled'
   | 'dangerQuiet'
   | 'neutral'
 
-export type ButtonSize = 'default' | 'day'
+type ButtonSize = 'default' | 'day'
 
 const base =
   'inline-flex items-center justify-center gap-2 rounded-[9px] ' +

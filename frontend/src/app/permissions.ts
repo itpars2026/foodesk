@@ -1,4 +1,4 @@
-import type { User } from '../api/types'
+import type { User } from '@/api/types'
 
 export function hasPermission(user: User, permission: string): boolean {
   return user.is_active && (

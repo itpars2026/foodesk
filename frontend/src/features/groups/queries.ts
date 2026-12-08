@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 
-import { queryKeys } from '../../app/queryKeys'
+import { queryKeys } from '@/app/queryKeys'
 
 import {
   listGroups,

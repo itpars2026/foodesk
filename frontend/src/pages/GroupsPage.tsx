@@ -1,14 +1,14 @@
 import { useState } from 'react'
 import { RefreshCw, Shield, Users } from 'lucide-react'
 
-import { useGroups } from '../features/groups/useGroups'
-import { useGroupMutationLock } from '../features/groups/useGroupMutationLock'
-import CreateGroupForm from '../features/groups/CreateGroupForm'
-import EditGroupForm from '../features/groups/EditGroupForm'
-import DeleteGroupButton from '../features/groups/DeleteGroupButton'
-import GroupMembersPanel from '../features/groups/GroupMembersPanel'
-import ErrorMessage from '../components/ui/ErrorMessage'
-import LoadingRows from '../components/ui/LoadingRows'
+import { useGroups } from '@/features/groups/hooks/useGroups'
+import { useGroupMutationLock } from '@/features/groups/hooks/useGroupMutationLock'
+import CreateGroupForm from '@/features/groups/components/CreateGroupForm'
+import EditGroupForm from '@/features/groups/components/EditGroupForm'
+import DeleteGroupButton from '@/features/groups/components/DeleteGroupButton'
+import GroupMembersPanel from '@/features/groups/components/GroupMembersPanel'
+import ErrorMessage from '@/components/ui/ErrorMessage'
+import LoadingRows from '@/components/ui/LoadingRows'
 
 export default function GroupsPage() {
   const { busy } = useGroupMutationLock()

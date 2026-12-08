@@ -3,23 +3,23 @@ import {
   useQueryClient,
 } from '@tanstack/react-query'
 
-import { api } from '../../api/client'
+import { api } from '@/api/client'
 
 import type {
   SubsidyPreferenceMonth,
-} from '../../api/types'
+} from '@/api/types'
 
-import { queryKeys } from '../../app/queryKeys'
+import { queryKeys } from '@/app/queryKeys'
 
 import {
   useSessionMutationScope,
-} from '../../app/sessionMutationScope'
+} from '@/app/sessionMutationScope'
 
 import type {
   SubsidyPreferencesResponse,
 } from './queries'
 
-export type SubsidyPreferenceChanges = {
+type SubsidyPreferenceChanges = {
   jalali_year: number
   jalali_month: number
   receive_subsidy: boolean
