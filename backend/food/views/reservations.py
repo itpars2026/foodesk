@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError
@@ -16,7 +17,7 @@ from core.permissions import (
 from food.excel.exports.history import export_full_history
 from food.models import Reservation
 from food.selectors.holidays import weekly_holidays
-from food.selectors.menus import weekly_menus
+from food.selectors.menus import monthly_reservation_pricing, weekly_menus
 from food.selectors.reservations import user_reservations
 from food.selectors.wallet import current_month_wallet
 from food.serializers import (
@@ -24,6 +25,10 @@ from food.serializers import (
     ReservationRevisionInputSerializer,
     ReservationSerializer,
     WeeklyMenuSerializer,
+)
+from food.serializers.weekly import (
+    MonthlyReservationPricingQuerySerializer,
+    MonthlyReservationPricingSerializer,
 )
 from food.services import create_reservations, revise_reservation
 
@@ -114,6 +119,25 @@ class ReservationViewSet(viewsets.ModelViewSet):
             raise ValidationError({'start': 'تاریخ شروع هفته با قالب YYYY-MM-DD الزامی است.'})
         menus = weekly_menus(request.user, start_date)
         return Response(WeeklyMenuSerializer(menus, many=True, context={'request': request}).data)
+
+    @extend_schema(
+        parameters=[MonthlyReservationPricingQuerySerializer],
+        responses=MonthlyReservationPricingSerializer,
+    )
+    @action(detail=False, methods=['get'], url_path='monthly-pricing')
+    def monthly_pricing(self, request):
+        query = MonthlyReservationPricingQuerySerializer(
+            data=request.query_params,
+        )
+        query.is_valid(raise_exception=True)
+
+        prices = monthly_reservation_pricing(
+            **query.validated_data,
+        )
+
+        return Response(
+            MonthlyReservationPricingSerializer(prices).data,
+        )
 
     @action(detail=False, methods=['get'], url_path='weekly-holidays')
     def weekly_holidays(self, request):

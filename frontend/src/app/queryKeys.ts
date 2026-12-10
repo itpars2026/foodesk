@@ -7,6 +7,21 @@ export const queryKeys = {
     weekly: (start: string) =>
       ['private', 'reservations', 'weekly', start] as const,
 
+    monthlyPricingRoot: [
+      'private',
+      'reservations',
+      'monthly-pricing',
+    ] as const,
+
+    monthlyPricing: (year: number, month: number) =>
+      [
+        'private',
+        'reservations',
+        'monthly-pricing',
+        year,
+        month,
+      ] as const,
+
     holidaysRoot: ['private', 'reservations', 'holidays'] as const,
 
     holidays: (start: string) =>
@@ -86,6 +101,15 @@ export const queryKeys = {
 
     members: (groupId: number) =>
       ['private', 'groups', 'members', groupId] as const,
+  },
+
+  monthlyPricing: {
+    all: ['private', 'monthly-pricing'] as const,
+
+    list: ['private', 'monthly-pricing', 'list'] as const,
+
+    detail: (id: number) =>
+      ['private', 'monthly-pricing', 'detail', id] as const,
   },
 
   catalog: {

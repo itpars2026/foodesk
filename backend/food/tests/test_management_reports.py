@@ -18,6 +18,7 @@ from food.models import (
     ReservationSideItem,
     Side,
 )
+from food.tests import prepare_monthly_prices
 
 
 def create_user_in_group(username: str, group_name: str) -> CustomUser:
@@ -78,6 +79,7 @@ class ManagementReportTests(TestCase):
             category=MenuCategory.objects.get(slug='iranian'), date=date(2099, 1, 2), food=menu_food
         )
 
+        prepare_monthly_prices(menu)
         current_reservation = Reservation.objects.create(
             user=employee,
             menu=menu,
@@ -85,6 +87,7 @@ class ManagementReportTests(TestCase):
         side = Side.objects.create(name='Salad', price=200_000)
         current_item = ReservationItem.objects.create(
             reservation=current_reservation,
+            is_sealed=False,
             food_price=1_100_000,
             side_price=200_000,
             side_quantity=1,
@@ -96,6 +99,9 @@ class ManagementReportTests(TestCase):
             quantity=1,
             unit_price=200_000,
         )
+
+        current_item.is_sealed = True
+        current_item.save(update_fields=['is_sealed'])
 
         cancelled_reservation = Reservation.objects.create(
             user=CustomUser.objects.create_user(
@@ -150,6 +156,7 @@ class ManagementReportTests(TestCase):
         )
         menu = Menu.objects.create(category=MenuCategory.objects.get(slug='iranian'), date=date(2099, 2, 3), food=food)
 
+        prepare_monthly_prices(menu)
         reservation = Reservation.objects.create(
             user=employee,
             menu=menu,
@@ -158,6 +165,7 @@ class ManagementReportTests(TestCase):
         historical = ReservationItem.objects.create(
             reservation=reservation,
             food_price=9_000_000,
+            is_sealed=False,
             food_quantity=1,
             is_current=False,
         )
@@ -174,8 +182,12 @@ class ManagementReportTests(TestCase):
             unit_price=900_000,
         )
 
+        historical.is_sealed = True
+        historical.save(update_fields=['is_sealed'])
+
         current = ReservationItem.objects.create(
             reservation=reservation,
+            is_sealed=False,
             food_price=1_100_000,
             food_quantity=2,
             is_current=True,
@@ -196,6 +208,9 @@ class ManagementReportTests(TestCase):
                 quantity=quantity,
                 unit_price=drink.price,
             )
+
+        current.is_sealed = True
+        current.save(update_fields=['is_sealed'])
 
         cancelled_user = CustomUser.objects.create_user(
             username='report-multi-cancelled',
@@ -257,10 +272,12 @@ class ManagementReportTests(TestCase):
             container_price=100_000,
         )
         menu = Menu.objects.create(category=MenuCategory.objects.get(slug='iranian'), date=date(2099, 2, 3), food=food)
+        prepare_monthly_prices(menu)
         reservation = Reservation.objects.create(user=employee, menu=menu)
 
         item = ReservationItem.objects.create(
             reservation=reservation,
+            is_sealed=False,
             food_price=1_100_000,
             food_quantity=2,
         )
@@ -280,6 +297,9 @@ class ManagementReportTests(TestCase):
             quantity=3,
             unit_price=150_000,
         )
+
+        item.is_sealed = True
+        item.save(update_fields=['is_sealed'])
 
         self.client.force_login(viewer)
 
@@ -368,7 +388,9 @@ class ManagementReportTests(TestCase):
             for number in ('0010', '0002', '0001', '0099')
         }
 
-        def reserve(number, menu, building, snapshot):
+        prepare_monthly_prices(first_day, second_day)
+
+        def reserve(number, menu, building, snapshot, *, sealed=True):
             reservation = Reservation.objects.create(
                 user=employees[number],
                 menu=menu,
@@ -377,6 +399,7 @@ class ManagementReportTests(TestCase):
                 reservation=reservation,
                 building=building,
                 building_number_snapshot=snapshot,
+                is_sealed=sealed,
                 food_price=1_100_000,
                 food_quantity=2,
             )
@@ -396,18 +419,14 @@ class ManagementReportTests(TestCase):
             building_07,
             '07',
         )
+        # The immutable snapshot must win over the employee's
+        # profile and the referenced Building.
         _, low_number_item = reserve(
             '0002',
             first_day,
             building_07,
-            '07',
-        )
-
-        # The snapshot must win over the employee's profile
-        # and the referenced Building when applicable.
-        low_number_item.building_number_snapshot = '02'
-        low_number_item.save(
-            update_fields=['building_number_snapshot'],
+            '02',
+            sealed=False,
         )
 
         # A historical revision must never be exported.
@@ -475,6 +494,9 @@ class ManagementReportTests(TestCase):
                 quantity=quantity,
                 unit_price=price,
             )
+
+        low_number_item.is_sealed = True
+        low_number_item.save(update_fields=['is_sealed'])
 
         # Change catalog prices after reservation snapshots.
         # The exported values must remain unchanged.
@@ -568,6 +590,7 @@ class ManagementReportTests(TestCase):
         Side.objects.create(name='Unused Side', price=25_000)
         Drink.objects.create(name='Unused Drink', price=15_000)
 
+        prepare_monthly_prices(day)
         for idx, building in enumerate(('2101', '2102', '2301')):
             employee = create_employee(
                 national_id='0012345678',
@@ -636,6 +659,8 @@ class ManagementReportTests(TestCase):
             date=date(2099, 4, 2),
             food=food,
         )
+
+        prepare_monthly_prices(day_1, day_2)
 
         def add_reservation(
             person,

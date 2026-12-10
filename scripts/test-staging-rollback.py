@@ -49,7 +49,8 @@ OLD_SHA="aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 OLD_BACKEND_IMAGE_ID="sha256:backend-old"
 OLD_FRONTEND_IMAGE_ID="sha256:frontend-old"
 
-migration_started=1
+migration_started=0
+maintenance_started=0
 deploy_started=1
 
 compose() {
@@ -140,8 +141,13 @@ on_exit
                     backup.read_text(),
                 )
 
-            self.assertIn(
+            self.assertNotIn(
                 "DATABASE_ROLLBACK=NOT_PERFORMED",
+                result.stdout,
+            )
+
+            self.assertNotIn(
+                "STAGING_RECOVERY_REQUIRED=YES",
                 result.stdout,
             )
 

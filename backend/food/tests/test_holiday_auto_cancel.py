@@ -20,6 +20,7 @@ from food.services import (
     ReservationService,
     is_reservation_window_open,
 )
+from food.tests import prepare_monthly_prices
 
 
 class HolidayAutoCancelTests(TestCase):
@@ -47,6 +48,15 @@ class HolidayAutoCancelTests(TestCase):
             name='Holiday test drink',
             price=15_000,
         )
+        cls.second_side = Side.objects.create(
+            name='Holiday second side',
+            price=12_000,
+        )
+        cls.second_drink = Drink.objects.create(
+            name='Holiday second drink',
+            price=8_000,
+        )
+
         cls.menus = [
             Menu.objects.create(
                 category=MenuCategory.objects.create(
@@ -58,6 +68,8 @@ class HolidayAutoCancelTests(TestCase):
             )
             for i in range(2)
         ]
+
+        prepare_monthly_prices(*cls.menus)
 
     def create_reservations(self):
         return ReservationService.create(
@@ -1023,14 +1035,8 @@ class HolidayAutoCancelTests(TestCase):
         )
 
     def test_holiday_preserves_multi_selection_snapshots(self):
-        second_side = Side.objects.create(
-            name='Holiday second side',
-            price=12_000,
-        )
-        second_drink = Drink.objects.create(
-            name='Holiday second drink',
-            price=8_000,
-        )
+        second_side = self.second_side
+        second_drink = self.second_drink
 
         reservation = ReservationService.create(
             self.user,

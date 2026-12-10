@@ -14,12 +14,20 @@ import type {
 import { iconButtonClass } from '@/components/ui/buttonStyles'
 import { formatDate } from '@/utils/date'
 import { getApiMessage } from '@/utils/errors'
+import {
+  catalogForDate,
+  pricingForDate,
+} from '@/features/reservations/selection'
+import type {
+  MonthlyPricingByMonth,
+} from '@/features/reservations/selection'
 
 export default function ReservationDialog({
   menu,
   dayMenus,
-  sides,
-  drinks,
+  sides: baseSides,
+  drinks: baseDrinks,
+  monthlyPricing,
   weekStart,
   onPriceChanged,
   onClose,
@@ -28,6 +36,7 @@ export default function ReservationDialog({
   dayMenus: WeeklyMenu[]
   sides: CatalogItem[]
   drinks: CatalogItem[]
+  monthlyPricing: MonthlyPricingByMonth
   weekStart: string
   onPriceChanged: () => Promise<void>
   onClose: () => void
@@ -39,8 +48,51 @@ export default function ReservationDialog({
     activeMenus,
   } = form
 
+  function getMonthlyCatalog() {
+    try {
+      const pricing = pricingForDate(
+        menu.date,
+        monthlyPricing,
+      )
+
+      if (!pricing || pricing.pricing_status !== 'ready') {
+        throw new Error('قیمت‌های ماهانه هنوز آماده نیستند.')
+      }
+
+      return {
+        ...catalogForDate(
+          menu.date,
+          monthlyPricing,
+          baseSides,
+          baseDrinks,
+        ),
+        catalogError: '',
+      }
+    } catch (error) {
+      return {
+        sides: [],
+        drinks: [],
+        catalogError: getApiMessage(error),
+      }
+    }
+  }
+
+  const {
+    sides,
+    drinks,
+    catalogError,
+  } = getMonthlyCatalog()
+
   function getPricing() {
     try {
+      if (catalogError) {
+        throw new Error(catalogError)
+      }
+
+      if (activeMenus.some(option => option.date !== menu.date)) {
+        throw new Error('تاریخ منوهای انتخاب‌شده یکسان نیست.')
+      }
+
       return {
         ...calculateOrderTotal(
           activeMenus,

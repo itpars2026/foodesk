@@ -13,6 +13,7 @@ from core.models import CustomUser, MonthlySubsidyPreference, Profile
 from core.subsidy import subsidy_deadline
 from food.daily_excel import export_daily_excel
 from food.models import Food, Menu, MenuCategory, Reservation, ReservationItem
+from food.tests import prepare_monthly_prices
 
 
 @override_settings(
@@ -51,6 +52,7 @@ class DailySubsidyExcelTests(TestCase):
                 date=day,
                 food=food,
             )
+            prepare_monthly_prices(menu)
             reservation = Reservation.objects.create(
                 user=cls.employees[number][0],
                 menu=menu,

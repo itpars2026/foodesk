@@ -1,14 +1,16 @@
 import { useState } from 'react'
-import { screen, waitFor } from '@testing-library/react'
+import { screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { http, HttpResponse } from 'msw'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 
 import type { WeeklyMenu } from '@/api/types'
 import { server } from '@tests/support/server'
+import { monthlyPricingResponse } from '@tests/support/handlers'
 import { dateToIso, getWeekStart } from '@/utils/date'
 import { renderWithQueryClient } from '@tests/support/queryClient'
 import WeekPage from '@/pages/WeekPage'
+import { formatMoney } from '@/utils/format'
 
 function setupRequests(
   pricing = { foodPrice: 100000 },
@@ -44,6 +46,7 @@ function setupRequests(
         },
         food_name: `غذای آزمایشی ${date}`,
         food_price: pricing.foodPrice,
+        pricing_status: 'ready',
         food_image: null,
         food_image_data: {
           url: '/static/images/defaults/default-food.webp',
@@ -191,8 +194,8 @@ describe('Weekly reservation HTTP request efficiency', () => {
       expect(counts).toMatchObject({
         weekly: 3,
         holidays: 2,
-        sides: 2,
-        drinks: 2,
+        sides: 1,
+        drinks: 1,
         categories: 1,
         profile: 1,
         profileOptions: 1,
@@ -347,7 +350,7 @@ describe('Reservation price preflight', () => {
     })
 
     server.use(
-      http.get('*/api/v1/sides', () =>
+      http.get('*/api/v1/reservations/monthly-pricing', () =>
         HttpResponse.json(
           { detail: 'دریافت قیمت ناموفق بود.' },
           { status: 503 },
@@ -425,13 +428,13 @@ describe('Reservation preflight lifecycle safety', () => {
       })
 
       server.use(
-        http.get('*/api/v1/sides', async () => {
+        http.get('*/api/v1/reservations/monthly-pricing', async ({ request }) => {
           started = true
 
           await pending
           completed()
 
-          return HttpResponse.json([])
+          return monthlyPricingResponse(request)
         }),
       )
 
@@ -480,6 +483,218 @@ describe('Reservation preflight lifecycle safety', () => {
     } finally {
       release()
       view.unmount()
+    }
+  })
+})
+
+
+describe('Monthly pricing HTTP integration', () => {
+  it('isolates two pricing months within a single week', async () => {
+    vi.setSystemTime(new Date('2026-12-19T12:00:00'))
+
+    const user = userEvent.setup()
+    const counts = setupRequests()
+
+    const monthlyRequests: string[] = []
+    const submitted: unknown[] = []
+
+    function makeMenu(id: number, date: string): WeeklyMenu {
+      return {
+        id,
+        date,
+        category: {
+          id: 1,
+          name: 'غذای اول',
+          slug: 'type-1',
+          sort_order: 1,
+          is_active: true,
+        },
+        food_name: `Meal ${id}`,
+        food_price: 100000,
+        pricing_status: 'ready',
+        food_image: null,
+        food_image_data: {
+          url: '/food.webp',
+          alt: `Meal ${id}`,
+        },
+        reservation: null,
+        can_reserve: true,
+        is_holiday: false,
+        holiday_description: null,
+      }
+    }
+
+    server.use(
+      http.get('*/api/v1/reservations/weekly', ({ request }) => {
+        expect(
+          new URL(request.url).searchParams.get('start'),
+        ).toBe('2026-12-19')
+
+        return HttpResponse.json([
+          makeMenu(101, '2026-12-21'),
+          makeMenu(102, '2026-12-22'),
+        ])
+      }),
+
+      http.get('*/api/v1/menu-categories', () =>
+        HttpResponse.json([
+          {
+            id: 1,
+            name: 'غذای اول',
+            slug: 'type-1',
+            sort_order: 1,
+            is_active: true,
+          },
+        ]),
+      ),
+
+      http.get('*/api/v1/sides', () => {
+        counts.sides += 1
+
+        return HttpResponse.json([
+          {
+            id: 11,
+            name: 'سالاد',
+            price: 999999,
+            image: null,
+            image_data: {
+              url: '/salad.webp',
+              alt: 'سالاد',
+            },
+          },
+        ])
+      }),
+
+      http.get(
+        '*/api/v1/reservations/monthly-pricing',
+        ({ request }) => {
+          const params = new URL(request.url).searchParams
+          const year = params.get('year')
+          const month = params.get('month')
+
+          monthlyRequests.push(`${year}/${month}`)
+
+          expect(year).toBe('1405')
+          expect(['9', '10']).toContain(month)
+
+          return monthlyPricingResponse(
+            request,
+            [{
+              id: 11,
+              price: month === '9' ? 20000 : 25000,
+            }],
+          )
+        },
+      ),
+
+      http.post('*/api/v1/reservations', async ({ request }) => {
+        submitted.push(await request.json())
+
+        return HttpResponse.json([], { status: 201 })
+      }),
+    )
+
+    try {
+      renderWithQueryClient(<WeekPage />)
+
+      const firstMeal = await screen.findByText('Meal 101')
+
+      expect([...monthlyRequests].sort()).toEqual([
+        '1405/10',
+        '1405/9',
+      ])
+
+      const firstRow = firstMeal.closest('article')
+
+      expect(firstRow).not.toBeNull()
+
+      await user.click(
+        within(firstRow!).getByRole('button', {
+          name: 'انتخاب غذا',
+        }),
+      )
+
+      await user.click(
+        screen.getByRole('tab', { name: /^پیش‌غذا/ }),
+      )
+
+      await user.click(
+        screen.getByRole('button', {
+          name: 'افزودن پیش‌غذا (اختیاری) سالاد',
+        }),
+      )
+
+      expect(
+        screen.getByText('جمع این انتخاب').parentElement,
+      ).toHaveTextContent(formatMoney(120000))
+
+      await user.click(
+        screen.getByRole('button', { name: 'بستن' }),
+      )
+
+      const secondRow =
+        screen.getByText('Meal 102').closest('article')
+
+      expect(secondRow).not.toBeNull()
+
+      await user.click(
+        within(secondRow!).getByRole('button', {
+          name: 'انتخاب غذا',
+        }),
+      )
+
+      await user.click(
+        screen.getByRole('tab', { name: /^پیش‌غذا/ }),
+      )
+
+      await user.click(
+        screen.getByRole('button', {
+          name: 'افزودن پیش‌غذا (اختیاری) سالاد',
+        }),
+      )
+
+      expect(
+        screen.getByText('جمع این انتخاب').parentElement,
+      ).toHaveTextContent(formatMoney(125000))
+
+      expect(monthlyRequests).toHaveLength(2)
+
+      await waitFor(() => {
+        expect(
+          screen.getByRole('combobox', {
+            name: 'ساختمان محل تحویل',
+          }),
+        ).toHaveValue('7')
+      })
+
+      await user.click(
+        screen.getByRole('button', { name: 'ثبت رزرو' }),
+      )
+
+      await screen.findByRole('heading', {
+        name: 'رزرو ثبت شد',
+      })
+
+      expect(monthlyRequests).toHaveLength(3)
+      expect(monthlyRequests[2]).toBe('1405/10')
+      expect(counts.sides).toBe(1)
+
+      expect(submitted).toEqual([{
+        reservations: [{
+          menu: 102,
+          building: 7,
+          food_quantity: 1,
+          sides: [{ side: 11, quantity: 1 }],
+          drinks: [],
+        }],
+      }])
+
+      console.info('CROSS_MONTH_UI_PRICING=SUCCESS')
+      console.info('BASE_CATALOG_PRICE_IGNORED=SUCCESS')
+      console.info('MONTHLY_REQUEST_DEDUPLICATION=SUCCESS')
+      console.info('SELECTED_MONTH_PREFLIGHT=SUCCESS')
+    } finally {
+      vi.useRealTimers()
     }
   })
 })

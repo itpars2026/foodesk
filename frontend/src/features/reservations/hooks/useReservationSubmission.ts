@@ -172,7 +172,7 @@ export function useReservationSubmission({
       setCheckingPrices(true)
 
       const latest = await mutationScope.run((signal) =>
-        fetchReservationPrices(weekStart, signal),
+        fetchReservationPrices(weekStart, menu.date, signal),
       )
 
       if (!canUpdateUI()) {
@@ -186,6 +186,7 @@ export function useReservationSubmission({
 
           return (
             draft !== undefined &&
+            option.date === menu.date &&
             selectedCatalogPricesMatch(
               sides,
               latest.sides,

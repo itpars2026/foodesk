@@ -6,6 +6,7 @@ from food.views.catalog import (
     SideViewSet,
 )
 from food.views.menus import MenuViewSet
+from food.views.monthly_pricing import MonthlyPricingViewSet
 from food.views.reports import DailyReportViewSet
 from food.views.reservations import ReservationViewSet
 
@@ -16,6 +17,7 @@ __all__ = [
     'FoodViewSet',
     'MenuCategoryViewSet',
     'MenuViewSet',
+    'MonthlyPricingViewSet',
     'ReservationViewSet',
     'SideViewSet',
 ]

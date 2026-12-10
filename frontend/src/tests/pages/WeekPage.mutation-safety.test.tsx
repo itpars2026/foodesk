@@ -30,6 +30,7 @@ const menu: WeeklyMenu = {
   },
   food_name: 'غذای آزمایشی',
   food_price: 100000,
+  pricing_status: 'ready',
   food_image: null,
   food_image_data: {
     url: '/static/images/defaults/default-food.webp',
@@ -271,5 +272,83 @@ describe('Reservation dialog mutation safety', () => {
     await waitFor(() => {
       expect(view.mutationScope.isActive()).toBe(false)
     })
+  })
+})
+
+
+describe('Cancellation during pricing API failure', () => {
+  it('allows cancellation but prevents saving without valid pricing', async () => {
+    const user = userEvent.setup()
+
+    let cancellationRequests = 0
+    let updateRequests = 0
+
+    setupMenu(reservedMenu)
+
+    server.use(
+      http.get(
+        '*/api/v1/reservations/monthly-pricing',
+        () => HttpResponse.json(
+          { detail: 'Pricing API unavailable.' },
+          { status: 503 },
+        ),
+      ),
+
+      http.patch('*/api/v1/reservations/301', () => {
+        updateRequests += 1
+
+        return HttpResponse.json(reservedMenu.reservation)
+      }),
+
+      http.post('*/api/v1/reservations/301/cancel', () => {
+        cancellationRequests += 1
+
+        return HttpResponse.json({
+          id: 301,
+          status: 'can',
+        })
+      }),
+    )
+
+    renderWithQueryClient(<WeekPage />)
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'ویرایش / لغو',
+      }),
+    )
+
+    const dialog = screen.getByRole('dialog')
+
+    expect(
+      await within(dialog).findByText(
+        'قیمت‌های ماهانه هنوز آماده نیستند.',
+      ),
+    ).toBeInTheDocument()
+
+    expect(
+      within(dialog).getByRole('button', {
+        name: 'ذخیره',
+      }),
+    ).toBeDisabled()
+
+    const cancelButton = within(dialog).getByRole('button', {
+      name: 'لغو غذای این روز',
+    })
+
+    expect(cancelButton).toBeEnabled()
+
+    await user.click(cancelButton)
+
+    expect(
+      await screen.findByRole('heading', {
+        name: 'رزرو لغو شد',
+      }),
+    ).toBeInTheDocument()
+
+    expect(cancellationRequests).toBe(1)
+    expect(updateRequests).toBe(0)
+
+    console.info('CANCELLATION_WITHOUT_PRICING_API=SUCCESS')
   })
 })

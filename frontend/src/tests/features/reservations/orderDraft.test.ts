@@ -13,8 +13,8 @@ import {
 } from '@/features/reservations/orderDraft'
 
 const menus = [
-  { id: 1, food_price: 100000 },
-  { id: 2, food_price: 150000 },
+  { id: 1, food_price: 100000, pricing_status: 'ready' },
+  { id: 2, food_price: 150000, pricing_status: 'ready' },
 ] as WeeklyMenu[]
 
 const sides = [
@@ -188,4 +188,95 @@ describe('Independent reservation quantities', () => {
       menus, drafts, 0,
     )).toThrow()
   })
+})
+
+
+describe('Monthly pricing financial boundaries', () => {
+  it.each([
+    null,
+    -1,
+    1.5,
+    NaN,
+    Infinity,
+    Number.MAX_SAFE_INTEGER + 1,
+  ])('rejects invalid meal price %s', (food_price) => {
+    expect(() => calculateOrderTotal(
+      [{ ...menus[0], food_price }],
+      drafts,
+      sides,
+      drinks,
+    )).toThrow()
+  })
+
+  it('accepts a genuine zero-priced reservation', () => {
+    expect(calculateOrderTotal(
+      [{ ...menus[0], food_price: 0 }],
+      { 1: emptyReservationDraft() },
+      [],
+      [],
+    ).total).toBe(0)
+  })
+
+  it('rejects multiplication beyond safe integer range', () => {
+    expect(() => calculateOrderTotal(
+      [{ ...menus[0], food_price: Number.MAX_SAFE_INTEGER }],
+      drafts,
+      sides,
+      drinks,
+    )).toThrow()
+  })
+
+  it('rejects subtotal overflow', () => {
+    expect(() => calculateOrderTotal(
+      [
+        { ...menus[0], food_price: Number.MAX_SAFE_INTEGER },
+        { ...menus[1], food_price: 1 },
+      ],
+      {
+        1: emptyReservationDraft(),
+        2: emptyReservationDraft(),
+      },
+      [],
+      [],
+    )).toThrow()
+  })
+
+  it('rejects combined meal and extra overflow', () => {
+    expect(() => calculateOrderTotal(
+      [{ ...menus[0], food_price: Number.MAX_SAFE_INTEGER }],
+      {
+        1: {
+          ...emptyReservationDraft(),
+          sideQuantities: { 10: 1 },
+        },
+      },
+      sides,
+      [],
+    )).toThrow()
+  })
+
+  it.each([
+    'period_missing',
+    'period_unlocked',
+    'price_missing',
+  ] as const)('rejects menu pricing status %s', (pricing_status) => {
+    expect(() => calculateOrderTotal(
+      [{ ...menus[0], pricing_status }],
+      drafts,
+      sides,
+      drinks,
+    )).toThrow()
+  })
+
+  it.each([-1, 1.5, NaN, Infinity])(
+    'rejects invalid extra price %s',
+    (price) => {
+      expect(() => calculateOrderTotal(
+        menus,
+        drafts,
+        [{ ...sides[0], price }],
+        drinks,
+      )).toThrow()
+    },
+  )
 })

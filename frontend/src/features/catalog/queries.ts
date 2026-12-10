@@ -8,7 +8,11 @@ import type {
 } from '@/api/types'
 
 import { queryKeys } from '@/app/queryKeys'
-import type { FoodItem } from './types'
+import type {
+  FoodItem,
+  PricingPeriod,
+  PricingPeriodDetail,
+} from './types'
 
 export const catalogQueries = {
   foods: () =>
@@ -62,6 +66,26 @@ export const catalogQueries = {
       refetchOnReconnect: false,
     }),
 
+  managedCategories: () =>
+    queryOptions({
+      queryKey: [
+        ...queryKeys.catalog.categories,
+        'management',
+      ] as const,
+
+      queryFn: ({ signal }) =>
+        api<MenuCategory[]>(
+          '/menu-categories?include_inactive=true',
+          { signal },
+        ),
+
+      staleTime: 0,
+      retry: false,
+      refetchOnMount: 'always',
+      refetchOnWindowFocus: false,
+      refetchOnReconnect: false,
+    }),
+
   categories: () =>
     queryOptions({
       queryKey: queryKeys.catalog.categories,
@@ -80,5 +104,37 @@ export const catalogQueries = {
       refetchOnMount: 'always',
       refetchOnWindowFocus: false,
       refetchOnReconnect: false,
+    }),
+}
+
+
+
+export const monthlyPricingQueries = {
+  list: () =>
+    queryOptions({
+      queryKey: queryKeys.monthlyPricing.list,
+
+      queryFn: ({ signal }) =>
+        api<PricingPeriod[]>('/monthly-pricing', {
+          signal,
+        }),
+
+      staleTime: 0,
+      retry: false,
+    }),
+
+  detail: (id: number) =>
+    queryOptions({
+      queryKey: queryKeys.monthlyPricing.detail(id),
+
+      queryFn: ({ signal }) =>
+        api<PricingPeriodDetail>(
+          `/monthly-pricing/${id}`,
+          { signal },
+        ),
+
+      enabled: Number.isSafeInteger(id) && id > 0,
+      staleTime: 0,
+      retry: false,
     }),
 }

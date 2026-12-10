@@ -168,7 +168,7 @@ async function openCatalog(
     <CatalogPage user={{ ...manager, ...overrides }} />,
   )
 
-  await screen.findByText('کاتالوگ موجود')
+  await screen.findByText('منو موجود')
 
   return { requests, user, ...view }
 }
@@ -177,7 +177,7 @@ async function openSideForm(
   user: ReturnType<typeof userEvent.setup>,
 ) {
   await user.click(
-    screen.getByText('مدیریت منو', {
+    screen.getByText('افزودن', {
       selector: 'summary',
     }),
   )
@@ -212,7 +212,7 @@ async function createSide(
   )
 
   await screen.findByText('پیش‌غذا اضافه شد.')
-  await screen.findByText('کاتالوگ موجود')
+  await screen.findByText('منو موجود')
 
   await waitFor(() => {
     expect(
@@ -250,7 +250,7 @@ describe('Catalog HTTP request efficiency', () => {
       }),
     )
 
-    await screen.findByText('کاتالوگ موجود')
+    await screen.findByText('منو موجود')
 
     await waitFor(() => {
       expect(requests).toEqual({
@@ -308,7 +308,7 @@ describe('Catalog HTTP request efficiency', () => {
       })
 
       await user.click(
-        screen.getByText('فهرست کاتالوگ', {
+        screen.getByText('فهرست منو', {
           selector: 'summary',
         }),
       )
@@ -369,13 +369,13 @@ describe('Catalog HTTP request efficiency', () => {
     for (let index = 1; index <= 5; index += 1) {
       // Keep the existing form open between mutations.
       const management = screen.getByText(
-        'مدیریت منو',
+        'افزودن',
         { selector: 'summary' },
       ).closest('details')
 
       if (!management?.open) {
         await user.click(
-          screen.getByText('مدیریت منو', {
+          screen.getByText('افزودن', {
             selector: 'summary',
           }),
         )
@@ -441,7 +441,7 @@ describe('Catalog menu creation integration', () => {
     queryClient.setQueryData(weeklyKey, [])
 
     await user.click(
-      screen.getByText('مدیریت منو', {
+      screen.getByText('افزودن', {
         selector: 'summary',
       }),
     )
@@ -666,7 +666,7 @@ describe('Catalog mutation safety', () => {
     ).toHaveValue('')
 
     expect(
-      screen.getByText('کاتالوگ موجود'),
+      screen.getByText('منو موجود'),
     ).toBeInTheDocument()
   })
 
@@ -699,7 +699,7 @@ describe('Catalog mutation safety', () => {
     })
 
     const management = screen.getByText(
-      'مدیریت منو',
+      'افزودن',
       { selector: 'summary' },
     ).closest('details')
 
@@ -768,7 +768,7 @@ describe('Catalog mutation safety', () => {
       expect(createForm).not.toBeNull()
 
       await user.click(
-        screen.getByText('فهرست کاتالوگ', {
+        screen.getByText('فهرست منو', {
           selector: 'summary',
         }),
       )
@@ -896,7 +896,7 @@ describe('Catalog menu selection safety', () => {
     })
 
     await user.click(
-      screen.getByText('مدیریت منو', {
+      screen.getByText('افزودن', {
         selector: 'summary',
       }),
     )
@@ -952,7 +952,7 @@ describe('Catalog menu selection safety', () => {
     let payload: unknown
 
     await user.click(
-      screen.getByText('مدیریت منو', {
+      screen.getByText('افزودن', {
         selector: 'summary',
       }),
     )
@@ -1020,5 +1020,240 @@ describe('Catalog menu selection safety', () => {
       food: 1,
       category: 2,
     })
+  })
+})
+
+describe('Catalog category management', () => {
+  it('creates a category and refreshes the menu selection', async () => {
+    const { user, requests } = await openCatalog({
+      permissions: [
+        'food.add_menucategory',
+        'food.add_menu',
+      ],
+    })
+
+    const categories = [{
+      id: 1,
+      name: 'ایرانی',
+      slug: 'iranian',
+      sort_order: 1,
+      is_active: true,
+    }]
+
+    let calls = 0
+    let payload: unknown
+
+    server.use(
+      http.get(`${base}/menu-categories`, () => {
+        requests.categories += 1
+        return HttpResponse.json(categories)
+      }),
+
+      http.post(`${base}/menu-categories`, async ({ request }) => {
+        calls += 1
+        payload = await request.json()
+
+        const created = {
+          id: 2,
+          name: 'غذای ویژه',
+          slug: 'c2',
+          sort_order: 3,
+          is_active: true,
+        }
+
+        categories.push(created)
+
+        return HttpResponse.json(created, { status: 201 })
+      }),
+    )
+
+    await user.click(
+      screen.getByText('افزودن', { selector: 'summary' }),
+    )
+
+    await user.click(
+      screen.getByText('افزودن دسته‌بندی', {
+        selector: 'summary',
+      }),
+    )
+
+    await user.type(
+      screen.getByLabelText('نام دسته‌بندی'),
+      'غذای ویژه',
+    )
+
+    const order = screen.getByLabelText('ترتیب نمایش')
+
+    await user.clear(order)
+    await user.type(order, '3')
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'افزودن دسته‌بندی',
+      }),
+    )
+
+    await screen.findByText('دسته‌بندی جدید اضافه شد.')
+
+    await user.click(
+      screen.getByText('ثبت منوی روز', {
+        selector: 'summary',
+      }),
+    )
+
+    await waitFor(() => {
+      expect(screen.getByLabelText('دسته منو'))
+        .toHaveValue('2')
+    })
+
+    expect(
+      screen.getByRole('option', { name: 'غذای ویژه' }),
+    ).toBeInTheDocument()
+
+    expect(payload).toEqual({
+      name: 'غذای ویژه',
+      sort_order: 3,
+      is_active: true,
+    })
+
+    expect(calls).toBe(1)
+
+    expect(requests).toEqual({
+      foods: 1,
+      sides: 1,
+      drinks: 1,
+      categories: 2,
+      create: 0,
+      update: 0,
+      menu: 0,
+    })
+  })
+
+  it('updates and deactivates a category', async () => {
+    const { user, requests } = await openCatalog({
+      permissions: [
+        'food.view_menucategory',
+        'food.change_menucategory',
+        'food.add_menu',
+      ],
+    })
+
+    let category = {
+      id: 1,
+      name: 'ایرانی',
+      slug: 'iranian',
+      sort_order: 1,
+      is_active: true,
+    }
+
+    let managedReads = 0
+    let patches = 0
+    let payload: unknown
+
+    server.use(
+      http.get(`${base}/menu-categories`, ({ request }) => {
+        const url = new URL(request.url)
+
+        if (url.searchParams.get('include_inactive') === 'true') {
+          managedReads += 1
+          return HttpResponse.json([category])
+        }
+
+        requests.categories += 1
+
+        return HttpResponse.json(
+          category.is_active ? [category] : [],
+        )
+      }),
+
+      http.patch(`${base}/menu-categories/1`, async ({ request }) => {
+        patches += 1
+        payload = await request.json()
+
+        category = {
+          ...category,
+          ...payload as Partial<typeof category>,
+        }
+
+        return HttpResponse.json(category)
+      }),
+    )
+
+    await user.click(
+      screen.getByText('فهرست منو', {
+        selector: 'summary',
+      }),
+    )
+
+    await user.click(
+      await screen.findByRole('button', {
+        name: 'ویرایش ایرانی',
+      }),
+    )
+
+    const name = screen.getByLabelText('نام دسته‌بندی')
+    const order = screen.getByLabelText('ترتیب نمایش')
+
+    await user.clear(name)
+    await user.type(name, 'غذای اصلی')
+
+    await user.clear(order)
+    await user.type(order, '4')
+
+    await user.click(
+      screen.getByLabelText('دسته‌بندی فعال باشد'),
+    )
+
+    await user.click(
+      screen.getByRole('button', {
+        name: 'ذخیره تغییرات',
+      }),
+    )
+
+    await screen.findByText('دسته‌بندی ویرایش شد.')
+
+    expect(
+      await screen.findByRole('button', {
+        name: 'ویرایش غذای اصلی',
+      }),
+    ).toBeInTheDocument()
+
+    expect(screen.getByText('غیرفعال'))
+      .toBeInTheDocument()
+
+    expect(payload).toEqual({
+      name: 'غذای اصلی',
+      sort_order: 4,
+      is_active: false,
+    })
+
+    expect(category.slug).toBe('iranian')
+    expect(patches).toBe(1)
+    expect(managedReads).toBe(2)
+    expect(requests.categories).toBe(2)
+
+    await user.click(
+      screen.getByText('افزودن', {
+        selector: 'summary',
+      }),
+    )
+
+    await user.click(
+      screen.getByText('ثبت منوی روز', {
+        selector: 'summary',
+      }),
+    )
+
+    expect(
+      screen.queryByRole('option', { name: 'غذای اصلی' }),
+    ).not.toBeInTheDocument()
+
+    expect(
+      screen.getByRole('button', { name: /^ثبت منو$/ }),
+    ).toBeDisabled()
+
+    expect(requests.foods).toBe(1)
+    expect(requests.sides).toBe(1)
+    expect(requests.drinks).toBe(1)
   })
 })

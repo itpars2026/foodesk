@@ -27,6 +27,7 @@ function makeMenu(date: string, name: string): WeeklyMenu {
     date,
     food_name: name,
     food_price: 100_000,
+    pricing_status: 'ready',
     food_image: null,
     food_image_data: {
       url: '/static/images/defaults/default-food.webp',

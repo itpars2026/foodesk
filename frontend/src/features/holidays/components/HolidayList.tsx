@@ -20,6 +20,24 @@ const HOLIDAY_FILTERS: { value: HolidayFilter; label: string }[] = [
   { value: 'cancelled', label: 'لغوشده' },
 ]
 
+const HOLIDAY_FILTER_COLORS: Record<
+  HolidayFilter,
+  { selected: string; idle: string }
+> = {
+  all: {
+    selected: 'bg-[#2563eb] text-white',
+    idle: 'bg-[#eaf1fd] text-[#1d4ed8] dark:bg-[#1e3a5f] dark:text-[#bfdbfe]',
+  },
+  active: {
+    selected: 'bg-[#15803d] text-white',
+    idle: 'bg-[#e7f5eb] text-[#166534] dark:bg-[#173c2b] dark:text-[#bbf7d0]',
+  },
+  cancelled: {
+    selected: 'bg-negative text-white dark:text-slate-950',
+    idle: 'bg-[#fcebed] text-negative dark:bg-[#48272d]',
+  },
+}
+
 type HolidayListProps = Pick<
   ReturnType<typeof useHolidayManagement>,
   | 'filter'
@@ -81,7 +99,7 @@ export default function HolidayList(
           <div
             role="group"
             aria-label="فیلتر وضعیت تعطیلی"
-            className="grid grid-cols-3 gap-1 rounded-lg border border-line bg-surface p-1"
+            className="grid w-full grid-cols-3 gap-1 rounded-lg border border-line bg-surface p-1 sm:w-fit sm:justify-self-start"
           >
             {HOLIDAY_FILTERS.map((item) => (
               <button
@@ -90,10 +108,10 @@ export default function HolidayList(
                 aria-pressed={filter === item.value}
                 disabled={busy}
                 onClick={() => updateFilter(item.value)}
-                className={`min-h-11 rounded-md px-2 text-sm font-medium transition-colors disabled:opacity-50 ${
+                className={`min-h-11 rounded-md px-2 text-sm font-medium transition-colors disabled:opacity-50 sm:min-h-9 sm:px-6 ${
                   filter === item.value
-                    ? 'bg-accent text-white'
-                    : 'text-muted hover:bg-raised hover:text-ink'
+                    ? HOLIDAY_FILTER_COLORS[item.value].selected
+                    : HOLIDAY_FILTER_COLORS[item.value].idle
                 }`}
               >
                 {item.label}
@@ -139,7 +157,7 @@ export default function HolidayList(
                   aria-label="صفحه قبل"
                   disabled={page === 1 || loading || busy}
                   onClick={() => updatePage(page - 1)}
-                  className="flex min-h-11 items-center gap-1 rounded-lg border border-line px-3 text-sm text-ink disabled:opacity-40"
+                  className="flex min-h-11 items-center gap-1 rounded-lg border border-line px-3 text-sm text-ink disabled:opacity-40 sm:min-h-9"
                 >
                   <ChevronRight size={17} />
                   قبلی
@@ -154,7 +172,7 @@ export default function HolidayList(
                   aria-label="صفحه بعد"
                   disabled={page >= totalPages || loading || busy}
                   onClick={() => updatePage(page + 1)}
-                  className="flex min-h-11 items-center gap-1 rounded-lg border border-line px-3 text-sm text-ink disabled:opacity-40"
+                  className="flex min-h-11 items-center gap-1 rounded-lg border border-line px-3 text-sm text-ink disabled:opacity-40 sm:min-h-9"
                 >
                   بعدی
                   <ChevronLeft size={17} />

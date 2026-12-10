@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { WeeklyMenu } from '@/api/types'
 import { server } from '@tests/support/server'
+import { monthlyPricingResponse } from '@tests/support/handlers'
 import { dateToIso, getWeekStart } from '@/utils/date'
 import { renderWithQueryClient } from '@tests/support/queryClient'
 import WeekPage from '@/pages/WeekPage'
@@ -26,6 +27,7 @@ const menu: WeeklyMenu = {
     alt: 'غذای آزمایشی',
   },
   food_price: 100_000,
+  pricing_status: 'ready',
   reservation: null,
   can_reserve: true,
   is_holiday: false,
@@ -529,6 +531,14 @@ describe('ReservationDialog building selection', () => {
     server.use(
       http.get('*/api/v1/reservations/weekly', () =>
         HttpResponse.json([menu]),
+      ),
+      http.get(
+        '*/api/v1/reservations/monthly-pricing',
+        ({ request }) => monthlyPricingResponse(
+          request,
+          [{ id: 11, price: 20000 }],
+          [{ id: 21, price: 10000 }],
+        ),
       ),
       http.get('*/api/v1/sides', () =>
         HttpResponse.json([{ id: 11, name: 'سالاد', price: 20000 }]),

@@ -1,6 +1,50 @@
 import { http, HttpResponse } from 'msw'
 
+import type {
+  MonthlyCatalogPrice,
+  PricingPeriodStatus,
+} from '@/api/types'
+
+export function monthlyPricingResponse(
+  request: Request,
+  sides: MonthlyCatalogPrice[] = [],
+  drinks: MonthlyCatalogPrice[] = [],
+  status: PricingPeriodStatus = 'ready',
+) {
+  const params = new URL(request.url).searchParams
+
+  const year = Number(params.get('year'))
+  const month = Number(params.get('month'))
+
+  if (
+    !Number.isInteger(year) ||
+    year < 1 ||
+    year > 9376 ||
+    !Number.isInteger(month) ||
+    month < 1 ||
+    month > 12
+  ) {
+    return HttpResponse.json(
+      { detail: 'Invalid pricing period.' },
+      { status: 400 },
+    )
+  }
+
+  return HttpResponse.json({
+    jalali_year: year,
+    jalali_month: month,
+    pricing_status: status,
+    sides: status === 'ready' ? sides : [],
+    drinks: status === 'ready' ? drinks : [],
+  })
+}
+
 export const handlers = [
+  http.get(
+    '*/api/v1/reservations/monthly-pricing',
+    ({ request }) => monthlyPricingResponse(request),
+  ),
+
   http.get('*/api/v1/menus/holidays', () =>
     HttpResponse.json({
       count: 0,

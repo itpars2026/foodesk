@@ -1,3 +1,8 @@
+import CatalogMonthlyPricing from '@/features/catalog/components/CatalogMonthlyPricing'
+import { useState } from 'react'
+import CatalogCategoryForm from '@/features/catalog/components/CatalogCategoryForm'
+import CatalogCategoryInventory from '@/features/catalog/components/CatalogCategoryInventory'
+import CatalogExcelImportForm from '@/features/catalog/components/CatalogExcelImportForm'
 import CatalogCreateFoodForm from '@/features/catalog/components/CatalogCreateFoodForm'
 import CatalogCreateMenuForm from '@/features/catalog/components/CatalogCreateMenuForm'
 import CatalogCreateExtraForm from '@/features/catalog/components/CatalogCreateExtraForm'
@@ -51,6 +56,8 @@ export default function CatalogPage({ user }: { user: User }) {
     canAddSide,
     canAddDrink,
     canAddAny,
+    canAddCategory,
+    canEditCategory,
     itemName,
     setItemName,
     itemPrice,
@@ -62,8 +69,60 @@ export default function CatalogPage({ user }: { user: User }) {
     createFood,
     createCatalogItem,
     createMenu,
+    createCategory,
+    updateCategory,
     handleInventoryChanged,
   } = useCatalogCreation(user)
+
+  const [preferredAddMode, setAddMode] =
+    useState<'manual' | 'excel'>('manual')
+
+  const canImportWorkbook = hasPermission(
+    user,
+    'food.manage_monthly_pricing',
+  )
+
+  const addMode = !canAddAny
+    ? 'excel'
+    : !canImportWorkbook
+      ? 'manual'
+      : preferredAddMode
+
+  const canViewMonthlyPricing = hasPermission(
+    user, 'food.view_monthly_pricing',
+  )
+
+  const canViewCategories =
+    canAddCategory ||
+    canEditCategory ||
+    hasPermission(user, 'food.view_menucategory')
+
+  const [inventoryMode, setInventoryMode] =
+    useState<'monthly' | 'catalog' | 'categories'>(
+      canViewMonthlyPricing
+        ? 'monthly'
+        : canViewCategories
+          ? 'categories'
+          : 'catalog',
+    )
+
+  const inventoryTabs = [
+    ...(canViewMonthlyPricing
+      ? [['monthly', 'قیمت‌گذاری ماهانه'] as const]
+      : []),
+    ['catalog', 'مشخصات محصولات'] as const,
+    ...(canViewCategories
+      ? [['categories', 'دسته‌بندی‌ها'] as const]
+      : []),
+  ]
+
+  const [inventoryOpen, setInventoryOpen] = useState(false)
+
+  const showMonthlyPricing =
+    canViewMonthlyPricing && inventoryMode === 'monthly'
+
+  const showCategories =
+    canViewCategories && inventoryMode === 'categories'
 
   return <section className="min-w-0" aria-labelledby="catalog-title">
     <CatalogHeader
@@ -86,12 +145,48 @@ export default function CatalogPage({ user }: { user: User }) {
       <ErrorMessage message={catalogError} />
     )}
     {loading ? <LoadingRows /> : <div className="grid gap-4">
-      {canAddAny && (
+      {(canAddAny || canImportWorkbook) && (
       <details className="open:z-30 relative group overflow-visible rounded-xl border border-line bg-surface">
         <summary className="cursor-pointer bg-accent-soft dark:bg-active px-5 py-5 text-base font-bold text-accent hover:bg-active">
-          مدیریت منو
+          افزودن
         </summary>
-        <div className="grid grid-cols-1 gap-3 bg-raised p-4">
+        <div className="grid min-w-0 gap-3 bg-raised p-2 sm:p-4">
+          {canAddAny && canImportWorkbook && (
+            <div
+              role="group"
+              aria-label="روش افزودن"
+              className="grid w-full grid-cols-2 gap-1 rounded-lg border border-line bg-surface p-1 sm:justify-self-start sm:w-fit sm:min-w-[280px]"
+            >
+              {([
+                ['manual', 'ثبت دستی'],
+                ['excel', 'ورود از اکسل'],
+              ] as const).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={addMode === mode}
+                  disabled={submitting}
+                  onClick={() => setAddMode(mode)}
+                  className={`min-h-11 rounded-md px-4 py-2 text-sm sm:min-h-9 font-bold transition-colors disabled:opacity-50 ${
+                    addMode === mode
+                      ? 'bg-accent text-white'
+                      : 'text-ink hover:bg-active'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {canImportWorkbook && (
+            <div hidden={addMode !== 'excel'}>
+              <CatalogExcelImportForm />
+            </div>
+          )}
+
+          <div className={addMode === 'manual' ? 'grid gap-3' : 'hidden'}>
+
 {canAddFood && (
       <CatalogCreateFoodForm
           submitting={submitting}
@@ -108,6 +203,21 @@ export default function CatalogPage({ user }: { user: User }) {
           createFood={createFood}
         />
 )}
+{canAddCategory && (
+  <details className="open:z-30 relative min-w-0 overflow-visible rounded-xl border border-line bg-surface">
+    <summary className="cursor-pointer border-b border-line bg-raised px-5 py-4 text-sm font-semibold text-ink hover:bg-active">
+      افزودن دسته‌بندی
+    </summary>
+
+    <div className="p-3 sm:p-4">
+      <CatalogCategoryForm
+        submitting={submitting}
+        onSubmit={createCategory}
+      />
+    </div>
+  </details>
+)}
+
 {canAddMenu && (
       <CatalogCreateMenuForm
           submitting={submitting}
@@ -143,13 +253,61 @@ export default function CatalogPage({ user }: { user: User }) {
         />
 )}
       </div>
+</div>
       </details>
 )}
-      <details className="open:z-30 relative group overflow-visible rounded-xl border border-line bg-surface">
+      <details
+          onToggle={event =>
+            setInventoryOpen(event.currentTarget.open)
+          }
+          className="open:z-30 relative group overflow-visible rounded-xl border border-line bg-surface">
         <summary className="cursor-pointer bg-accent-soft dark:bg-active px-5 py-5 text-base font-bold text-accent hover:bg-active">
-          فهرست کاتالوگ
+          فهرست منو
         </summary>
-        <div className="grid gap-3 bg-raised p-4">
+        <div className="grid min-w-0 gap-3 bg-raised p-2 sm:p-4">
+          {inventoryTabs.length > 1 && (
+            <div
+              role="group"
+              aria-label="نوع فهرست"
+              className="flex w-full flex-wrap gap-1 rounded-lg border border-line bg-surface p-1 sm:w-fit sm:justify-self-start"
+            >
+              {inventoryTabs.map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={inventoryMode === mode}
+                  disabled={submitting}
+                  onClick={() => setInventoryMode(mode)}
+                  className={`min-h-11 flex-1 whitespace-nowrap rounded-md px-3 py-2 text-xs font-bold sm:min-h-9 sm:flex-none sm:text-sm ${
+                    inventoryMode === mode
+                      ? 'bg-accent text-white'
+                      : 'text-ink hover:bg-active'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+
+          {inventoryOpen && showMonthlyPricing && (
+            <CatalogMonthlyPricing
+              user={user}
+              foods={foods}
+              sides={sides}
+              drinks={drinks}
+            />
+          )}
+
+          {inventoryOpen && showCategories && (
+            <CatalogCategoryInventory
+              canEdit={canEditCategory}
+              submitting={submitting}
+              onUpdate={updateCategory}
+            />
+          )}
+
+          <div className={showMonthlyPricing || showCategories ? 'hidden' : 'grid gap-3'}>
           <CatalogSummary foods={foods} sides={sides} drinks={drinks} />
       <CatalogInventory
         foods={foods}
@@ -163,6 +321,7 @@ export default function CatalogPage({ user }: { user: User }) {
         onChanged={handleInventoryChanged}
       />
         </div>
+</div>
       </details>
       {(user.is_superuser || user.roles.includes('hrFood')) && (
         <>

@@ -52,7 +52,13 @@ class StagingRunnerE2ETests(unittest.TestCase):
 
             state_file = base / "docker-state.json"
             state_file.write_text(
-                json.dumps({"version": "old", "up_calls": 0})
+                json.dumps({
+                    "version": "old",
+                    "up_calls": 0,
+                    "running": True,
+                    "runtime_login": True,
+                    "migrated": False,
+                })
             )
 
             docker_log = base / "docker-calls.log"
@@ -113,6 +119,9 @@ if args[0] == "inspect":
         else:
             sys.exit("INVALID_VOLUME_TARGET")
 
+    elif ".State.Running" in command:
+        print(str(state["running"]).lower())
+
     elif "Health.Status" in command:
         if (
             scenario == "health_failure"
@@ -165,6 +174,27 @@ elif args[0] == "compose":
         }))
 
     elif "run" in args:
+        if "verify_financial_integrity" in args:
+            assert "backend" in args
+            assert "migrator" not in args
+            assert "--expected-database" in args
+            assert "food_staging" in args
+            assert "--require-runtime-role" in args
+            assert state["runtime_login"]
+
+            if os.environ["MOCK_PENDING_COUNT"] != "0":
+                assert state["migrated"]
+                assert not state["running"]
+                assert (
+                    staging / "backups/.migration-in-progress"
+                ).is_file()
+
+            if scenario == "financial_failure":
+                sys.exit("MOCK_FINANCIAL_INTEGRITY_FAILURE")
+
+            print("FINANCIAL_INTEGRITY=SUCCESS")
+            sys.exit(0)
+
         if "migrator" not in args or "backend" in args:
             sys.exit("INVALID_MIGRATION_SERVICE")
 
@@ -180,16 +210,72 @@ elif args[0] == "compose":
         if "--plan" in args:
             print("MOCK_MIGRATION_PLAN")
         elif "--noinput" in args:
+            assert not state["running"]
+            assert not state["runtime_login"]
+            assert (staging / "backups/.migration-in-progress").is_file()
+
+            if scenario == "migration_failure":
+                sys.exit("MOCK_MIGRATION_FAILURE")
+
+            state["migrated"] = True
+            save()
             print("MOCK_MIGRATION_APPLIED")
+
+        elif "--check" in args:
+            assert state["migrated"]
+            assert not state["running"]
+            assert not state["runtime_login"]
+
+            if scenario == "migration_check_failure":
+                sys.exit("MOCK_MIGRATION_CHECK_FAILURE")
+
+            print("MOCK_MIGRATION_CHECKED")
+
         else:
             sys.exit("UNEXPECTED_MIGRATION_ARGUMENTS")
 
+    elif "stop" in args:
+        assert args[-2:] == ["frontend", "backend"]
+        state["running"] = False
+        save()
+
     elif "exec" in args:
-        if "pg_dump" not in " ".join(args):
+        command = " ".join(args)
+
+        if "ALTER ROLE foodesk_runtime NOLOGIN" in command:
+            state["runtime_login"] = False
+            save()
+
+        elif "ALTER ROLE foodesk_runtime LOGIN;" in command:
+            assert state["migrated"]
+            state["runtime_login"] = True
+            save()
+
+        elif "SELECT rolcanlogin" in command:
+            print("t" if state["runtime_login"] else "f")
+
+        elif "current_database() ||" in command:
+            print("food_staging:foodesk_staging")
+
+        elif "pg_stat_activity" in command:
+            print("1" if scenario == "active_connections" else "0")
+
+        elif "pg_dump" in command:
+            if os.environ["MOCK_PENDING_COUNT"] != "0":
+                assert not state["running"]
+                assert not state["runtime_login"]
+
+            if scenario == "backup_failure":
+                sys.exit("MOCK_BACKUP_FAILURE")
+
+            sys.stdout.buffer.write(b"MOCK_DATABASE_BACKUP_CONTENT")
+
+        else:
             sys.exit("UNEXPECTED_EXEC")
-        sys.stdout.buffer.write(b"MOCK_DATABASE_BACKUP_CONTENT")
 
     elif "up" in args:
+        assert state["runtime_login"]
+        state["running"] = True
         state["up_calls"] += 1
         target = current_sha()
 
@@ -267,6 +353,11 @@ else:
                 "MOCK_PENDING_COUNT": "1" if pending else "0",
             })
 
+            guard = staging / "backups/.migration-in-progress"
+
+            if scenario == "existing_guard":
+                guard.write_text("SHA=previous-release")
+
             result = subprocess.run(
                 ["bash", str(runner), NEW_SHA],
                 cwd=repo,
@@ -279,7 +370,127 @@ else:
 
             output = result.stdout + result.stderr
             state = json.loads(state_file.read_text())
-            calls = docker_log.read_text()
+            calls = (
+                docker_log.read_text()
+                if docker_log.exists()
+                else ""
+            )
+
+            if scenario == "existing_guard":
+                self.assertNotEqual(result.returncode, 0, output)
+                self.assertIn(
+                    "STAGING_RECOVERY_REQUIRED=YES",
+                    output,
+                )
+                self.assertEqual(
+                    guard.read_text(),
+                    "SHA=previous-release",
+                )
+                self.assertEqual(calls, "")
+                self.assertEqual(state["up_calls"], 0)
+                return
+
+            if scenario == "financial_failure":
+                self.assertNotEqual(result.returncode, 0, output)
+
+                self.assertIn(
+                    "MOCK_FINANCIAL_INTEGRITY_FAILURE",
+                    output,
+                )
+                self.assertNotIn(
+                    "STAGING_FINANCIAL_GATE=SUCCESS",
+                    output,
+                )
+                self.assertNotIn(
+                    "STAGING_DEPLOY=SUCCESS",
+                    output,
+                )
+                self.assertNotIn(
+                    "=== UPDATE STAGING RELEASE ===",
+                    output,
+                )
+
+                self.assertEqual(state["up_calls"], 0)
+                self.assertEqual(guard.exists(), pending)
+                self.assertEqual(state["runtime_login"], not pending)
+                self.assertEqual(state["running"], not pending)
+                self.assertEqual(state["migrated"], pending)
+                self.assertEqual(env_file.read_text(), original_env)
+
+                if pending:
+                    self.assertIn(
+                        "APPLICATION_ROLLBACK=BLOCKED",
+                        output,
+                    )
+
+                return
+
+            early_failures = (
+                "active_connections",
+                "backup_failure",
+                "migration_failure",
+                "migration_check_failure",
+            )
+
+            if scenario in early_failures:
+                self.assertNotEqual(result.returncode, 0, output)
+                self.assertTrue(guard.is_file())
+                self.assertFalse(state["running"])
+                self.assertFalse(state["runtime_login"])
+                self.assertEqual(state["up_calls"], 0)
+                self.assertEqual(
+                    env_file.read_text(),
+                    original_env,
+                )
+                self.assertIn(
+                    "APPLICATION_ROLLBACK=BLOCKED",
+                    output,
+                )
+                self.assertIn(
+                    "STAGING_RECOVERY_REQUIRED=YES",
+                    output,
+                )
+                self.assertNotIn(
+                    "ALTER ROLE foodesk_runtime LOGIN;",
+                    calls,
+                )
+                self.assertNotIn(
+                    "=== UPDATE STAGING RELEASE ===",
+                    output,
+                )
+
+                if scenario in (
+                    "active_connections",
+                    "backup_failure",
+                ):
+                    self.assertNotIn(
+                        "migrator manage.py migrate --noinput",
+                        calls,
+                    )
+                else:
+                    self.assertIn(
+                        "DATABASE_ROLLBACK=NOT_PERFORMED",
+                        output,
+                    )
+
+                self.assertEqual(
+                    state["migrated"],
+                    scenario == "migration_check_failure",
+                )
+
+                if scenario in (
+                    "migration_failure",
+                    "migration_check_failure",
+                ):
+                    dumps = list(
+                        (staging / "backups").glob("*.dump")
+                    )
+                    self.assertEqual(len(dumps), 1)
+                    self.assertTrue(
+                        Path(str(dumps[0]) + ".sha256").is_file()
+                    )
+
+                return
 
             self.assertIn("STAGING_BACKUP_VERIFIED=YES", output)
             self.assertIn("migrator manage.py migrate --plan", calls)
@@ -302,6 +513,29 @@ else:
                 )
             self.assertNotIn("backend manage.py migrate", calls)
 
+            if pending:
+                markers = (
+                    "stop frontend backend",
+                    "ALTER ROLE foodesk_runtime NOLOGIN",
+                    "pg_stat_activity",
+                    "pg_dump",
+                    "migrator manage.py migrate --noinput",
+                    "migrator manage.py migrate --check",
+                    "ALTER ROLE foodesk_runtime LOGIN;",
+                    "backend manage.py verify_financial_integrity",
+                    " up ",
+                )
+
+                positions = [
+                    calls.index(marker)
+                    for marker in markers
+                ]
+
+                self.assertEqual(positions, sorted(positions))
+            else:
+                self.assertNotIn("ALTER ROLE", calls)
+                self.assertNotIn("stop frontend backend", calls)
+
             backup_files = list((staging / "backups").iterdir())
             dumps = [p for p in backup_files if p.suffix == ".dump"]
             envs = [p for p in backup_files if p.suffix == ".bak"]
@@ -309,6 +543,9 @@ else:
             self.assertEqual(len(dumps), 1)
             self.assertEqual(len(envs), 1)
             self.assertGreater(dumps[0].stat().st_size, 0)
+            self.assertTrue(
+                Path(str(dumps[0]) + ".sha256").is_file()
+            )
             self.assertFalse(
                 any(".partial" in p.name for p in backup_files)
             )
@@ -316,6 +553,10 @@ else:
             if scenario == "success":
                 self.assertEqual(result.returncode, 0, output)
                 self.assertIn("STAGING_DEPLOY=SUCCESS", output)
+                self.assertIn(
+                    "STAGING_FINANCIAL_GATE=SUCCESS",
+                    output,
+                )
                 self.assertEqual(
                     env_file.read_text(),
                     f"STAGING_RELEASE_SHA={NEW_SHA}\n",
@@ -323,6 +564,53 @@ else:
                 self.assertEqual(state["version"], "new")
                 self.assertEqual(state["up_calls"], 1)
                 self.assertNotIn("ROLLBACK APPLICATION", output)
+                self.assertTrue(state["running"])
+                self.assertTrue(state["runtime_login"])
+                self.assertFalse(guard.exists())
+                self.assertEqual(state["migrated"], pending)
+
+                if pending:
+                    self.assertIn(
+                        "STAGING_RECOVERY_GUARD=CLEARED",
+                        output,
+                    )
+
+            elif pending and scenario in (
+                "deploy_failure",
+                "health_failure",
+                "rollback_failure",
+            ):
+                self.assertNotEqual(result.returncode, 0, output)
+                self.assertIn(
+                    "APPLICATION_ROLLBACK=BLOCKED",
+                    output,
+                )
+                self.assertIn(
+                    "DATABASE_ROLLBACK=NOT_PERFORMED",
+                    output,
+                )
+                self.assertIn(
+                    "STAGING_RECOVERY_REQUIRED=YES",
+                    output,
+                )
+                self.assertNotIn(
+                    "APPLICATION_ROLLBACK=SUCCESS",
+                    output,
+                )
+                self.assertNotIn(
+                    "STAGING_DEPLOY=SUCCESS",
+                    output,
+                )
+                self.assertTrue(guard.is_file())
+                self.assertFalse(state["running"])
+                self.assertFalse(state["runtime_login"])
+                self.assertTrue(state["migrated"])
+                self.assertEqual(state["up_calls"], 1)
+                self.assertEqual(state["version"], "new")
+                self.assertEqual(
+                    env_file.read_text(),
+                    f"STAGING_RELEASE_SHA={NEW_SHA}\n",
+                )
 
             elif scenario in ("deploy_failure", "health_failure"):
                 self.assertNotEqual(result.returncode, 0, output)
@@ -342,10 +630,11 @@ else:
                     "APPLICATION_ROLLBACK=SUCCESS",
                     output,
                 )
-                self.assertIn(
+                self.assertNotIn(
                     "DATABASE_ROLLBACK=NOT_PERFORMED",
                     output,
                 )
+                self.assertFalse(guard.exists())
                 self.assertNotIn("STAGING_DEPLOY=SUCCESS", output)
                 self.assertEqual(
                     env_file.read_text(),
@@ -362,10 +651,11 @@ else:
                     "APPLICATION_ROLLBACK=FAILED",
                     output,
                 )
-                self.assertIn(
+                self.assertNotIn(
                     "DATABASE_ROLLBACK=NOT_PERFORMED",
                     output,
                 )
+                self.assertFalse(guard.exists())
                 self.assertNotIn("STAGING_DEPLOY=SUCCESS", output)
 
                 # Environment restored, but the application was not.
@@ -386,13 +676,43 @@ else:
         self.execute("success", pending=False)
 
     def test_failed_deployment_rolls_back(self):
-        self.execute("deploy_failure")
+        self.execute("deploy_failure", pending=False)
 
     def test_failed_healthcheck_rolls_back(self):
-        self.execute("health_failure")
+        self.execute("health_failure", pending=False)
 
     def test_failed_rollback_is_reported(self):
+        self.execute("rollback_failure", pending=False)
+
+    def test_deploy_failure_after_migration_fails_closed(self):
+        self.execute("deploy_failure")
+
+    def test_health_failure_after_migration_fails_closed(self):
+        self.execute("health_failure")
+
+    def test_old_image_rollback_after_migration_is_forbidden(self):
         self.execute("rollback_failure")
+
+    def test_existing_recovery_guard_blocks_deployment(self):
+        self.execute("existing_guard")
+
+    def test_active_connections_prevent_migration(self):
+        self.execute("active_connections")
+
+    def test_backup_failure_fails_closed(self):
+        self.execute("backup_failure")
+
+    def test_migration_failure_fails_closed(self):
+        self.execute("migration_failure")
+
+    def test_migration_check_failure_fails_closed(self):
+        self.execute("migration_check_failure")
+
+    def test_financial_failure_after_migration_fails_closed(self):
+        self.execute("financial_failure")
+
+    def test_financial_failure_without_migration_blocks_deploy(self):
+        self.execute("financial_failure", pending=False)
 
 
 if __name__ == "__main__":

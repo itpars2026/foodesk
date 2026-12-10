@@ -47,3 +47,65 @@ export async function invalidateMenuCreation(
     queryKeys.reservations.weeklyRoot,
   )
 }
+
+
+
+export async function invalidateMonthlyWorkbookImport(
+  client: QueryClient,
+): Promise<void> {
+  await Promise.all([
+    invalidateFresh(client, queryKeys.catalog.foods, true),
+    invalidateFresh(client, queryKeys.catalog.sides, true),
+    invalidateFresh(client, queryKeys.catalog.drinks, true),
+    invalidateFresh(client, queryKeys.reservations.weeklyRoot),
+    invalidateFresh(client, queryKeys.reservations.monthlyPricingRoot),
+    invalidateFresh(client, queryKeys.monthlyPricing.all),
+  ])
+}
+
+
+
+export async function invalidateMonthlyPricing(
+  client: QueryClient,
+): Promise<void> {
+  await Promise.all([
+    invalidateFresh(
+      client,
+      queryKeys.monthlyPricing.all,
+    ),
+    invalidateFresh(
+      client,
+      queryKeys.reservations.monthlyPricingRoot,
+    ),
+    invalidateFresh(
+      client,
+      queryKeys.reservations.weeklyRoot,
+    ),
+  ])
+}
+
+
+export async function invalidateMenuCategories(
+  client: QueryClient,
+): Promise<void> {
+  await Promise.all([
+    invalidateFresh(
+      client,
+      queryKeys.catalog.categories,
+      true,
+    ),
+    invalidateFresh(
+      client,
+      [...queryKeys.catalog.categories, 'management'],
+      true,
+    ),
+    invalidateFresh(
+      client,
+      queryKeys.reservations.weeklyRoot,
+    ),
+    invalidateFresh(
+      client,
+      queryKeys.reservations.history,
+    ),
+  ])
+}

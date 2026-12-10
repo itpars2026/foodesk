@@ -1,3 +1,4 @@
+import { CalendarX } from 'lucide-react'
 import type { Holiday } from '@/features/holidays/types'
 
 import {
@@ -54,13 +55,10 @@ export default function HolidayRecordCard({
                 </div>
               </summary>
 
-              <div className="grid gap-3 border-t border-line bg-surface p-4">
-                <h3 className="m-0 text-sm font-semibold text-ink">
-                  جزئیات تعطیلی
-                </h3>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-line bg-surface p-3">
 
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-lg border border-line bg-raised p-3">
+                <div className="flex min-w-0 flex-1 flex-wrap items-center gap-3">
+                  <div className="min-w-0 px-1 py-1">
                     <p className="m-0 text-xs text-muted">ثبت‌کننده</p>
 
                     {holiday.created_by ? (
@@ -80,7 +78,7 @@ export default function HolidayRecordCard({
                   </div>
 
                   {!holiday.is_active && (
-                    <div className="rounded-lg border border-rose-200 bg-rose-50/60 p-3 dark:border-rose-900/60 dark:bg-rose-950/20">
+                    <div className="w-full rounded-lg border border-rose-200 bg-rose-50/60 px-4 py-2 sm:w-fit sm:min-w-48 dark:border-rose-900/60 dark:bg-rose-950/20">
                       <p className="m-0 text-xs text-muted">
                         اطلاعات لغو
                       </p>
@@ -107,9 +105,12 @@ export default function HolidayRecordCard({
                     type="button"
                     disabled={busy}
                     onClick={() => void handleCancelPreview(holiday)}
-                    className="min-h-11 rounded-lg border border-rose-300 bg-rose-50 px-4 font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300 dark:hover:bg-rose-950/60"
+                    className="min-h-11 w-fit! shrink-0 rounded-lg border border-rose-300 bg-rose-50 px-5 py-2 text-sm sm:min-h-9 font-semibold text-rose-700 transition-colors hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/30 dark:text-rose-300 dark:hover:bg-rose-950/60"
                   >
-                    لغو تعطیلی
+                    <span className="flex items-center justify-center gap-2">
+                      <CalendarX size={16} aria-hidden="true" />
+                      لغو تعطیلی
+                    </span>
                   </button>
                 )}
               </div>

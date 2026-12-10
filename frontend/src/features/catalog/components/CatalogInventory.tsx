@@ -37,7 +37,7 @@ export default function CatalogInventory(
       <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 id="inventory-title" className="m-0 text-lg">
-            فهرست کاتالوگ
+            مشخصات محصولات
           </h2>
           <p className="mt-2 text-xs text-muted">
             مشاهده، جست‌وجو و ویرایش آیتم‌های موجود

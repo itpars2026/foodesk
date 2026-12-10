@@ -118,8 +118,26 @@ OpenAPI Schema در مسیر `/api/v1/schema` و رابط Swagger در `/api/v1/
 ```bash
 docker compose exec -T backend python manage.py import_employees sample_data/sample_employees.xlsx --dry-run
 docker compose exec -T backend python manage.py import_catalog sample_data/sample_catalog.xlsx --dry-run
-docker compose exec -T backend python manage.py import_monthly_menu sample_data/sample_monthly_menu.xlsx --dry-run
+docker compose exec -T backend python manage.py import_monthly_menu sample_data/sample_monthly_menu.xlsx --actor ADMIN_USERNAME --dry-run
 ```
+
+فایل Excel منوی ماهانه دقیقاً شامل سه شیت است:
+
+- `Foods`: تاریخ، دسته‌بندی، نام غذا، قیمت غذا، قیمت ظرف و قیمت ظرف ویژه.
+- `Sides`: نام و قیمت پیش‌غذا.
+- `Drinks`: نام و قیمت نوشیدنی.
+
+تاریخ‌های فایل نمونه به فرمت شمسی YYYY/MM/DD هستند.
+هر فایل باید فقط شامل یک ماه شمسی باشد.
+دسته‌بندی از طریق نام یا Slug دسته‌بندی فعال دیتابیس تعیین می‌شود.
+محصولات ناموجود با رعایت مجوزهای اپراتور به‌صورت خودکار ایجاد می‌شوند.
+قیمت پایه محصولات موجود تغییر نمی‌کند و قیمت هر ماه مستقل ثبت می‌شود.
+قیمت‌های ماهانه باید پیش از استفاده در رزرو به‌صورت دستی قفل شوند.
+
+به‌جای `ADMIN_USERNAME` نام کاربری اپراتور مجاز را وارد کنید.
+حالت Dry-run عملیات را در یک تراکنش اعتبارسنجی کرده و رکوردهای
+دیتابیس را Rollback می‌کند.
+
 
 فقط بعد از بررسی نتیجه اعتبارسنجی، `--dry-run` را حذف کنید. بر اساس مستندات فعلی، Importها Atomic هستند و تعارض‌ها را پیش از درج بررسی می‌کنند. قیمت‌های Catalog و Menu در این فرایند **اعداد صحیح به تومان** هستند؛ فیلدهایی مانند `price_toman` را نباید با قیمت ریالی فایل‌های دیگر اشتباه گرفت.
 

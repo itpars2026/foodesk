@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/react-query'
 
 import { api } from '@/api/client'
 import type {
+  MonthlyReservationPricing,
   WeeklyMenu,
 } from '@/api/types'
 import { queryKeys } from '@/app/queryKeys'
@@ -20,6 +21,19 @@ export const reservationQueries = {
           `/reservations/weekly?start=${encodeURIComponent(start)}`,
           { signal },
         ),
+      staleTime: 0,
+    }),
+
+  monthlyPricing: (year: number, month: number) =>
+    queryOptions({
+      queryKey: queryKeys.reservations.monthlyPricing(year, month),
+
+      queryFn: ({ signal }) =>
+        api<MonthlyReservationPricing>(
+          `/reservations/monthly-pricing?year=${year}&month=${month}`,
+          { signal },
+        ),
+
       staleTime: 0,
     }),
 

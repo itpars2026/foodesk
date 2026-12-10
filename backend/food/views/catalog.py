@@ -3,11 +3,12 @@ from rest_framework.permissions import IsAuthenticated
 
 from typing import ClassVar
 
-from core.permissions import (
-    HasChangedInitialPassword,
-    IsCatalogReaderOrManager,
-)
+from core.permissions import HasChangedInitialPassword
 from food.models import Drink, Food, MenuCategory, Side
+from food.permissions import (
+    IsCatalogReaderOrManager,
+    IsMenuCategoryAuthorized,
+)
 from food.serializers import (
     DrinkSerializer,
     FoodSerializer,
@@ -46,7 +47,22 @@ class DrinkViewSet(CatalogViewSet):
     serializer_class = DrinkSerializer
 
 
-class MenuCategoryViewSet(viewsets.ReadOnlyModelViewSet):
-    permission_classes: ClassVar[list] = [IsAuthenticated, HasChangedInitialPassword]
-    queryset = MenuCategory.objects.filter(is_active=True).order_by('sort_order', 'id')
+class MenuCategoryViewSet(CatalogViewSet):
+    permission_classes: ClassVar[list] = [
+        IsAuthenticated,
+        HasChangedInitialPassword,
+        IsMenuCategoryAuthorized,
+    ]
+    queryset = MenuCategory.objects.all().order_by('sort_order', 'id')
     serializer_class = MenuCategorySerializer
+
+    def get_queryset(self):
+        queryset = super().get_queryset()
+
+        if self.action == 'partial_update':
+            return queryset
+
+        if self.request.query_params.get('include_inactive') == 'true':
+            return queryset
+
+        return queryset.filter(is_active=True)

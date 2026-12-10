@@ -12,6 +12,7 @@ from core.models import Building, Notification, NotificationRecipient
 from core.roles import HR_FOOD_ROLE
 from food.models import Food, Holiday, Menu, MenuCategory, Reservation
 from food.services import ReservationService
+from food.tests import prepare_monthly_prices
 
 
 class HolidayManagementAPITests(TestCase):
@@ -63,6 +64,8 @@ class HolidayManagementAPITests(TestCase):
             food=food,
             category=category,
         )
+
+        prepare_monthly_prices(cls.menu)
 
     def test_holiday_list_pagination_and_descending_order(self):
         client = APIClient()

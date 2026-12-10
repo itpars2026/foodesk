@@ -1,13 +1,15 @@
 import type {
-  CatalogItem,
+  MonthlyCatalogPrice,
   WeeklyMenu,
 } from '@/api/types'
+
+import { isValidPrice } from './selection'
 
 type Quantities = Record<number, number>
 
 export function selectedCatalogPricesMatch(
-  previous: CatalogItem[],
-  latest: CatalogItem[],
+  previous: MonthlyCatalogPrice[],
+  latest: MonthlyCatalogPrice[],
   quantities: Quantities,
 ): boolean {
   return Object.entries(quantities)
@@ -24,6 +26,8 @@ export function selectedCatalogPricesMatch(
       return (
         before !== undefined &&
         after !== undefined &&
+        isValidPrice(before.price) &&
+        isValidPrice(after.price) &&
         before.price === after.price
       )
     })
@@ -41,8 +45,12 @@ export function selectedMenuPricesMatch(
     return (
       after !== undefined &&
       after.date === before.date &&
+      before.pricing_status === 'ready' &&
+      after.pricing_status === 'ready' &&
       after.can_reserve &&
       !after.is_holiday &&
+      isValidPrice(before.food_price) &&
+      isValidPrice(after.food_price) &&
       before.food_price === after.food_price &&
       before.food_name === after.food_name &&
       before.reservation?.id === after.reservation?.id &&

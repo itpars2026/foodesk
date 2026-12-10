@@ -84,6 +84,28 @@ export type MenuCategory = {
 
 type MenuStatus = 'avl' | 'res' | 'can' | 'hol'
 
+export type PricingPeriodStatus =
+  | 'ready'
+  | 'period_missing'
+  | 'period_unlocked'
+
+export type MenuPricingStatus =
+  | PricingPeriodStatus
+  | 'price_missing'
+
+export type MonthlyCatalogPrice = {
+  id: number
+  price: number
+}
+
+export type MonthlyReservationPricing = {
+  jalali_year: number
+  jalali_month: number
+  pricing_status: PricingPeriodStatus
+  sides: MonthlyCatalogPrice[]
+  drinks: MonthlyCatalogPrice[]
+}
+
 export type WeeklyMenu = {
   status?: MenuStatus
   category?: MenuCategory
@@ -93,7 +115,8 @@ export type WeeklyMenu = {
   id: number
   date: string
   food_name: string
-  food_price: number
+  food_price: number | null
+  pricing_status: MenuPricingStatus
   reservation: Reservation | null
   can_reserve: boolean
   is_holiday: boolean

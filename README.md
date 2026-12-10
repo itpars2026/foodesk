@@ -113,8 +113,27 @@ Sample workbooks are located in `backend/sample_data/`. Run commands in the **ba
 ```bash
 docker compose exec -T backend python manage.py import_employees sample_data/sample_employees.xlsx --dry-run
 docker compose exec -T backend python manage.py import_catalog sample_data/sample_catalog.xlsx --dry-run
-docker compose exec -T backend python manage.py import_monthly_menu sample_data/sample_monthly_menu.xlsx --dry-run
+docker compose exec -T backend python manage.py import_monthly_menu sample_data/sample_monthly_menu.xlsx --actor ADMIN_USERNAME --dry-run
 ```
+
+The monthly menu workbook contains exactly three sheets:
+
+- `Foods`: date, category, name, price_toman, container_price_toman, special_container_price_toman.
+- `Sides`: name, price_toman.
+- `Drinks`: name, price_toman.
+
+Dates in the sample workbook use the Jalali YYYY/MM/DD format.
+Each workbook must contain exactly one Jalali month.
+Categories can be specified by their active database name or slug.
+Missing catalog products are created automatically when the actor
+has the required permissions. Existing catalog prices are preserved.
+Monthly prices are recorded independently and must be locked manually
+before reservations can use them.
+
+Replace `ADMIN_USERNAME` with the username of an authorized operator.
+Dry-run validates the complete operation in a transaction and rolls
+back database records.
+
 
 Remove `--dry-run` only after checking validation results. The documented import workflow is atomic and validates duplicates/conflicts before writing. Catalog and menu prices are **whole amounts in Toman**, using fields such as `price_toman` (do not confuse them with rial values in other source documents).
 

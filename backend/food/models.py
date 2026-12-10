@@ -174,6 +174,7 @@ class ReservationItem(TimeStampedModel):
     drink_quantity = models.PositiveSmallIntegerField(default=0)
     is_current = models.BooleanField(default=True)
     is_cancelled = models.BooleanField(default=False)
+    is_sealed = models.BooleanField(default=True, editable=False)
     cancelled_by_holiday = models.ForeignKey(
         'food.Holiday',
         on_delete=models.PROTECT,
@@ -361,3 +362,249 @@ class Holiday(TimeStampedModel):
 
     def __str__(self) -> str:
         return f'{self.date} - {self.description}'
+
+
+class PricingPeriod(TimeStampedModel):
+    """Independent pricing period for a Jalali service month."""
+
+    jalali_year = models.PositiveSmallIntegerField()
+    jalali_month = models.PositiveSmallIntegerField()
+
+    gregorian_start = models.GeneratedField(
+        expression=models.Func(
+            models.F('jalali_year'),
+            models.F('jalali_month'),
+            models.Value(0),
+            function='public.food_jalali_month_boundary',
+            output_field=models.DateField(),
+        ),
+        output_field=models.DateField(),
+        db_persist=True,
+    )
+
+    gregorian_end_exclusive = models.GeneratedField(
+        expression=models.Func(
+            models.F('jalali_year'),
+            models.F('jalali_month'),
+            models.Value(1),
+            function='public.food_jalali_month_boundary',
+            output_field=models.DateField(),
+        ),
+        output_field=models.DateField(),
+        db_persist=True,
+    )
+
+    is_locked = models.BooleanField(default=False)
+
+    locked_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        editable=False,
+    )
+
+    locked_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        editable=False,
+        related_name='locked_pricing_periods',
+    )
+
+    class Meta:
+        ordering = ('-jalali_year', '-jalali_month')
+
+        permissions: ClassVar[list] = [
+            ('view_monthly_pricing', 'Can view monthly pricing'),
+            ('manage_monthly_pricing', 'Can manage monthly pricing'),
+            ('lock_monthly_pricing', 'Can lock monthly pricing'),
+        ]
+
+        constraints: ClassVar[list] = [
+            models.UniqueConstraint(
+                fields=('jalali_year', 'jalali_month'),
+                name='unique_monthly_pricing_period',
+            ),
+            models.CheckConstraint(
+                condition=Q(jalali_year__gte=1, jalali_year__lte=9376),
+                name='pricing_period_valid_year',
+            ),
+            models.CheckConstraint(
+                condition=Q(jalali_month__gte=1, jalali_month__lte=12),
+                name='pricing_period_valid_month',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(
+                        is_locked=False,
+                        locked_at__isnull=True,
+                        locked_by__isnull=True,
+                    )
+                    | Q(
+                        is_locked=True,
+                        locked_at__isnull=False,
+                        locked_by__isnull=False,
+                    )
+                ),
+                name='pricing_period_lock_consistency',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f'{self.jalali_year:04d}/{self.jalali_month:02d}'
+
+
+class FoodPrice(TimeStampedModel):
+    """Monthly food and container unit prices in Toman."""
+
+    period = models.ForeignKey(
+        PricingPeriod,
+        on_delete=models.PROTECT,
+        related_name='food_prices',
+    )
+
+    food = models.ForeignKey(
+        Food,
+        on_delete=models.PROTECT,
+        related_name='monthly_prices',
+    )
+
+    price = models.PositiveBigIntegerField()
+    container_price = models.PositiveBigIntegerField()
+
+    total_price = models.GeneratedField(
+        expression=models.F('price') + models.F('container_price'),
+        output_field=models.PositiveBigIntegerField(),
+        db_persist=True,
+    )
+
+    class Meta:
+        constraints: ClassVar[list] = [
+            models.UniqueConstraint(
+                fields=('period', 'food'),
+                name='unique_food_price_per_period',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f'{self.period} - {self.food}'
+
+
+class SidePrice(TimeStampedModel):
+    """Monthly side unit price in Toman."""
+
+    period = models.ForeignKey(
+        PricingPeriod,
+        on_delete=models.PROTECT,
+        related_name='side_prices',
+    )
+
+    side = models.ForeignKey(
+        Side,
+        on_delete=models.PROTECT,
+        related_name='monthly_prices',
+    )
+
+    price = models.PositiveBigIntegerField()
+
+    class Meta:
+        constraints: ClassVar[list] = [
+            models.UniqueConstraint(
+                fields=('period', 'side'),
+                name='unique_side_price_per_period',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f'{self.period} - {self.side}'
+
+
+class DrinkPrice(TimeStampedModel):
+    """Monthly drink unit price in Toman."""
+
+    period = models.ForeignKey(
+        PricingPeriod,
+        on_delete=models.PROTECT,
+        related_name='drink_prices',
+    )
+
+    drink = models.ForeignKey(
+        Drink,
+        on_delete=models.PROTECT,
+        related_name='monthly_prices',
+    )
+
+    price = models.PositiveBigIntegerField()
+
+    class Meta:
+        constraints: ClassVar[list] = [
+            models.UniqueConstraint(
+                fields=('period', 'drink'),
+                name='unique_drink_price_per_period',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f'{self.period} - {self.drink}'
+
+
+class PricingAuditLog(TimeStampedModel):
+    """Audit record for monthly pricing operations."""
+
+    class Action(models.TextChoices):
+        CREATE = 'create', 'Create period'
+        UPDATE = 'update', 'Update prices'
+        COPY = 'copy', 'Copy prices'
+        LOCK = 'lock', 'Lock period'
+        UNLOCK = 'unlock', 'Unlock period'
+        IMPORT = 'import', 'Import prices'
+
+    period = models.ForeignKey(
+        PricingPeriod,
+        on_delete=models.PROTECT,
+        related_name='audit_logs',
+    )
+
+    actor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name='pricing_audit_logs',
+    )
+
+    action = models.CharField(
+        max_length=16,
+        choices=Action.choices,
+    )
+
+    before = models.JSONField(default=dict, blank=True)
+    after = models.JSONField(default=dict, blank=True)
+    reason = models.TextField(blank=True)
+
+    class Meta:
+        ordering = ('-datetime_created', '-pk')
+
+        indexes: ClassVar[list] = [
+            models.Index(
+                fields=('period', 'datetime_created'),
+                name='pricing_audit_period_date_idx',
+            ),
+        ]
+
+        constraints: ClassVar[list] = [
+            models.CheckConstraint(
+                condition=Q(
+                    action__in=[
+                        'create',
+                        'update',
+                        'copy',
+                        'lock',
+                        'unlock',
+                        'import',
+                    ]
+                ),
+                name='pricing_audit_valid_action',
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f'{self.period} - {self.action}'

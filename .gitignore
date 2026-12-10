@@ -26,3 +26,6 @@ frontend/.pnpm-store/
 !/media/sides/.gitkeep
 !/media/drinks/
 !/media/drinks/.gitkeep
+
+# Runtime uploaded media
+/backend/media/

@@ -7,6 +7,7 @@ import {
   invalidateCatalogCreation,
   invalidateCatalogUpdate,
   invalidateMenuCreation,
+  invalidateMenuCategories,
 } from '@/features/catalog/invalidation'
 
 const kinds = [
@@ -20,6 +21,10 @@ const keys = {
   sides: queryKeys.catalog.sides,
   drinks: queryKeys.catalog.drinks,
   categories: queryKeys.catalog.categories,
+  managedCategories: [
+    ...queryKeys.catalog.categories,
+    'management',
+  ] as const,
 
   weeklyOne:
     queryKeys.reservations.weekly('2026-12-05'),
@@ -117,6 +122,27 @@ describe('Catalog cache invalidation', () => {
       expectInvalidation(client, [
         'weeklyOne',
         'weeklyTwo',
+      ])
+    } finally {
+      client.clear()
+    }
+  })
+})
+
+
+describe('Menu category cache invalidation', () => {
+  it('invalidates category and reservation caches only', async () => {
+    const client = setupCache()
+
+    try {
+      await invalidateMenuCategories(client)
+
+      expectInvalidation(client, [
+        'categories',
+        'managedCategories',
+        'weeklyOne',
+        'weeklyTwo',
+        'history',
       ])
     } finally {
       client.clear()

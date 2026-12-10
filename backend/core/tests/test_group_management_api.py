@@ -319,3 +319,216 @@ class GroupManagementAPITests(TestCase):
 
         self.assertEqual(response.status_code, 403)
         self.assertFalse(group.user_set.filter(pk=self.regular_user.pk).exists())
+
+
+class MonthlyPricingGroupIntegrationTests(TestCase):
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        from django.contrib.auth import get_user_model
+        from django.contrib.auth.models import Permission
+
+        self.client = APIClient()
+
+        self.admin = get_user_model().objects.create_user(
+            username='monthly-group-admin',
+            password='test-password',
+            is_superuser=True,
+            is_staff=True,
+            must_change_password=False,
+        )
+
+        self.employee = get_user_model().objects.create_user(
+            username='monthly-group-employee',
+            password='test-password',
+            must_change_password=False,
+        )
+
+        self.permission_codes = {
+            'view_monthly_pricing',
+            'manage_monthly_pricing',
+            'lock_monthly_pricing',
+        }
+
+        self.permissions = {
+            permission.codename: permission.pk
+            for permission in Permission.objects.filter(
+                content_type__app_label='food',
+                codename__in=self.permission_codes,
+            )
+        }
+
+        self.assertEqual(
+            set(self.permissions),
+            self.permission_codes,
+        )
+
+        self.client.force_authenticate(user=self.admin)
+
+    def create_pricing_group(self, *codes):
+        from django.contrib.auth.models import Group
+        from django.urls import reverse
+
+        response = self.client.post(
+            reverse('group-list'),
+            {
+                'name': 'Monthly pricing custom group',
+                'permissions': [self.permissions[code] for code in codes],
+            },
+            format='json',
+        )
+
+        self.assertEqual(
+            response.status_code,
+            201,
+            response.data,
+        )
+
+        return Group.objects.get(
+            pk=response.json()['id'],
+        )
+
+    def authenticate_employee(self):
+        from django.contrib.auth import get_user_model
+
+        employee = get_user_model().objects.get(
+            pk=self.employee.pk,
+        )
+
+        self.client.force_authenticate(user=employee)
+
+        return employee
+
+    def test_monthly_permissions_are_available_in_permission_api(self):
+        from django.urls import reverse
+
+        from core.selectors.permissions import (
+            assignable_permissions,
+        )
+
+        queryset = assignable_permissions().filter(
+            content_type__app_label='food',
+            codename__in=self.permission_codes,
+        )
+
+        self.assertEqual(
+            set(queryset.values_list('pk', flat=True)),
+            set(self.permissions.values()),
+        )
+
+        response = self.client.get(
+            reverse('permission-list'),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        result = response.json()
+
+        if isinstance(result, dict):
+            result = result['results']
+
+        self.assertTrue(
+            set(self.permissions.values()).issubset(
+                {item['id'] for item in result},
+            ),
+        )
+
+    def test_monthly_permissions_can_be_assigned_through_group_api(self):
+        group = self.create_pricing_group(
+            *sorted(self.permission_codes),
+        )
+
+        self.assertEqual(
+            set(
+                group.permissions.values_list(
+                    'pk',
+                    flat=True,
+                )
+            ),
+            set(self.permissions.values()),
+        )
+
+    def test_monthly_group_member_can_access_pricing_api(self):
+        from django.urls import reverse
+
+        group = self.create_pricing_group(
+            'view_monthly_pricing',
+        )
+
+        self.employee.groups.add(group)
+
+        employee = self.authenticate_employee()
+
+        self.assertTrue(
+            employee.has_perm('food.view_monthly_pricing'),
+        )
+
+        self.assertFalse(
+            employee.has_perm('food.manage_monthly_pricing'),
+        )
+
+        self.assertFalse(
+            employee.has_perm('food.lock_monthly_pricing'),
+        )
+
+        response = self.client.get(
+            reverse('monthly-pricing-list'),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        response = self.client.post(
+            reverse('monthly-pricing-list'),
+            {'year': 1405, 'month': 9},
+            format='json',
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+    def test_removing_group_permission_revokes_pricing_access(self):
+        from django.urls import reverse
+
+        group = self.create_pricing_group(
+            'view_monthly_pricing',
+        )
+
+        self.employee.groups.add(group)
+
+        self.authenticate_employee()
+
+        response = self.client.get(
+            reverse('monthly-pricing-list'),
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        self.client.force_authenticate(user=self.admin)
+
+        response = self.client.patch(
+            reverse(
+                'group-detail',
+                kwargs={'pk': group.pk},
+            ),
+            {'permissions': []},
+            format='json',
+        )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+            response.data,
+        )
+
+        self.assertFalse(group.permissions.exists())
+
+        employee = self.authenticate_employee()
+
+        self.assertFalse(
+            employee.has_perm('food.view_monthly_pricing'),
+        )
+
+        response = self.client.get(
+            reverse('monthly-pricing-list'),
+        )
+
+        self.assertEqual(response.status_code, 403)

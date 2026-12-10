@@ -8,6 +8,7 @@ from threading import Event, Thread
 from core.models import Building
 from food.models import Food, Holiday, Menu, MenuCategory, Reservation
 from food.services import ReservationService
+from food.tests import prepare_monthly_prices
 
 
 class HolidayConcurrencyTests(TransactionTestCase):
@@ -35,6 +36,8 @@ class HolidayConcurrencyTests(TransactionTestCase):
             food=self.food,
             category=self.category,
         )
+
+        prepare_monthly_prices(self.menu)
 
     def test_holiday_waits_for_in_progress_reservation_and_cancels_it(self):
         started = Event()

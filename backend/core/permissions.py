@@ -2,7 +2,7 @@ from rest_framework.permissions import BasePermission
 
 from typing import ClassVar
 
-from core.roles import EMPLOYEE_ROLE, HR_FOOD_ROLE, VIEWER_ROLE
+from core.roles import HR_FOOD_ROLE, VIEWER_ROLE
 
 
 class HasChangedInitialPassword(BasePermission):
@@ -68,53 +68,6 @@ class IsHRFoodViewerOrSuperAdmin(BasePermission):
             return True
 
         return bool(request.method in ('GET', 'HEAD', 'OPTIONS') and user.groups.filter(name=VIEWER_ROLE).exists())
-
-
-class IsCatalogReaderOrManager(BasePermission):
-    message = 'You do not have permission to perform this catalog operation.'
-
-    def has_permission(self, request, view) -> bool:
-        user = request.user
-
-        if not user or not user.is_authenticated or not user.is_active:
-            return False
-
-        if user.is_superuser:
-            return True
-
-        queryset = getattr(view, 'queryset', None)
-        model = getattr(queryset, 'model', None)
-
-        if model is None:
-            return False
-
-        app_label = model._meta.app_label
-        model_name = model._meta.model_name
-
-        method_permissions = {
-            'GET': 'view',
-            'HEAD': 'view',
-            'OPTIONS': 'view',
-            'POST': 'add',
-            'PUT': 'change',
-            'PATCH': 'change',
-        }
-
-        operation = method_permissions.get(request.method)
-
-        if operation is None:
-            return False
-
-        permission = f'{app_label}.{operation}_{model_name}'
-
-        if user.has_perm(permission):
-            return True
-
-        # Preserve existing employee/viewer catalog read access.
-        return (
-            request.method in ('GET', 'HEAD', 'OPTIONS')
-            and user.groups.filter(name__in=(EMPLOYEE_ROLE, VIEWER_ROLE)).exists()
-        )
 
 
 class IsSuperAdmin(BasePermission):

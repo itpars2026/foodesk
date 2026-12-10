@@ -130,3 +130,40 @@ describe('canAccessCatalog', () => {
     })).toBe(false)
   })
 })
+
+describe('Menu category permissions', () => {
+  it.each([
+    'food.add_menucategory',
+    'food.change_menucategory',
+  ])('allows category management with %s', permission => {
+    const user = makeUser({
+      permissions: [permission],
+    })
+
+    expect(canAccessCatalog(user)).toBe(true)
+    expect(isManager(user)).toBe(true)
+  })
+
+  it('allows category-only readers', () => {
+    const user = makeUser({
+      permissions: ['food.view_menucategory'],
+    })
+
+    expect(canAccessCatalog(user)).toBe(true)
+    expect(isManager(user)).toBe(false)
+  })
+
+  it('denies inactive category managers', () => {
+    const user = makeUser({
+      is_active: false,
+      permissions: [
+        'food.view_menucategory',
+        'food.add_menucategory',
+        'food.change_menucategory',
+      ],
+    })
+
+    expect(canAccessCatalog(user)).toBe(false)
+    expect(isManager(user)).toBe(false)
+  })
+})

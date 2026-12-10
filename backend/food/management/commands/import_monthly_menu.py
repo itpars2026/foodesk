@@ -1,3 +1,4 @@
+from django.contrib.auth import get_user_model
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 
 from pathlib import Path
@@ -11,15 +12,30 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser: CommandParser) -> None:
         parser.add_argument('workbook', type=Path)
-        parser.add_argument('--category', required=True, help='Slug of an active menu category')
         parser.add_argument(
-            '--dry-run', action='store_true', help='Validate the workbook without writing to the database.'
+            '--actor',
+            required=True,
+            help='Username of the authorized monthly pricing operator.',
+        )
+        parser.add_argument(
+            '--dry-run', action='store_true', help='Validate the workbook and roll back all imported records.'
         )
 
     def handle(self, *args: Any, **options: Any) -> None:
+        user_model = get_user_model()
+
+        try:
+            actor = user_model.objects.get(
+                username=options['actor'],
+            )
+        except user_model.DoesNotExist as exc:
+            raise CommandError('Import actor does not exist.') from exc
+
         try:
             counts = import_monthly_menu(
-                options['workbook'], category_slug=options['category'], dry_run=options['dry_run']
+                options['workbook'],
+                actor=actor,
+                dry_run=options['dry_run'],
             )
         except MenuWorkbookValidationError as exc:
             raise CommandError(str(exc)) from exc

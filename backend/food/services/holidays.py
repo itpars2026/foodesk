@@ -122,6 +122,7 @@ def restore_reservations_for_cancelled_holiday(
             drink_quantity=previous.drink_quantity,
             is_current=True,
             is_cancelled=False,
+            is_sealed=False,
         )
 
         ReservationSideItem.objects.bulk_create(
@@ -147,6 +148,9 @@ def restore_reservations_for_cancelled_holiday(
                 for row in drink_rows
             ]
         )
+
+        restored.is_sealed = True
+        restored.save(update_fields=('is_sealed',))
 
         reservation.status = Reservation.Status.RESERVED
         reservation.save(update_fields=('status', 'datetime_modified'))
