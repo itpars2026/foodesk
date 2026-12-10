@@ -1,5 +1,9 @@
 import type { WeeklyMenu } from '@/api/types'
 import { formatMoney } from '@/utils/format'
+import {
+  isValidPrice,
+  menuPricingMessage,
+} from '@/features/reservations/selection'
 
 import type {
   useReservationForm,
@@ -62,7 +66,8 @@ export default function ReservationFoodSelection({
                         saving ||
                         canceling ||
                         existing ||
-                        !option.can_reserve
+                        !option.can_reserve ||
+                        Boolean(menuPricingMessage(option))
 
                       return (
                         <label
@@ -125,7 +130,9 @@ export default function ReservationFoodSelection({
                               </span>
 
                               <span className="text-xs font-semibold text-ink">
-                                {formatMoney(option.food_price)}
+                                {isValidPrice(option.food_price) && !menuPricingMessage(option)
+                                  ? formatMoney(option.food_price)
+                                  : menuPricingMessage(option)}
                               </span>
                             </span>
                           </span>
@@ -195,7 +202,11 @@ export default function ReservationFoodSelection({
               </span>
 
               <strong className="text-sm font-semibold text-ink">
-                {formatMoney(activeMenu?.food_price ?? 0)}
+                {activeMenu
+                  ? isValidPrice(activeMenu.food_price) && !menuPricingMessage(activeMenu)
+                    ? formatMoney(activeMenu.food_price)
+                    : menuPricingMessage(activeMenu)
+                  : '—'}
               </strong>
             </div>
           </div>

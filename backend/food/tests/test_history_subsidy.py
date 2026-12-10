@@ -17,6 +17,7 @@ from food.models import (
     Reservation,
     ReservationItem,
 )
+from food.tests import prepare_monthly_prices
 
 
 @override_settings(MONTHLY_SUBSIDY_ENABLED=True)
@@ -60,6 +61,8 @@ class PersonalHistorySubsidyTests(TestCase):
             container_price=10_000,
         )
 
+        prepared_months = set()
+
         def reserve(user, year, month, day, cancelled=False):
             menu = Menu.objects.create(
                 category=category,
@@ -70,6 +73,9 @@ class PersonalHistorySubsidyTests(TestCase):
                 ).togregorian(),
                 food=food,
             )
+            if (year, month) not in prepared_months:
+                prepare_monthly_prices(menu)
+                prepared_months.add((year, month))
             reservation = Reservation.objects.create(
                 user=user,
                 menu=menu,

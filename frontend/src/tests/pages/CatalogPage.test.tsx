@@ -61,7 +61,7 @@ async function renderCatalog(overrides: Partial<User>) {
     <CatalogPage user={{ ...baseUser, ...overrides }} />
   )
 
-  await screen.findByText('کاتالوگ موجود')
+  await screen.findByText('منو موجود')
 }
 
 describe('CatalogPage permission visibility', () => {
@@ -125,7 +125,7 @@ describe('CatalogPage permission visibility', () => {
     const user = userEvent.setup()
 
     await user.click(
-      screen.getByText('فهرست کاتالوگ', {
+      screen.getByText('فهرست منو', {
         selector: 'summary',
       })
     )

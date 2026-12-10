@@ -7,6 +7,7 @@ from food.models import (
     Drink,
     Menu,
     MenuStatus,
+    PricingPeriod,
     Reservation,
     ReservationDrinkItem,
     ReservationItem,
@@ -41,6 +42,7 @@ class ReservationService:
         *,
         cancelled: bool = False,
         holiday_id: int | None = None,
+        pricing_period: PricingPeriod | None = None,
     ) -> ReservationItem:
         previous = reservation.items.select_for_update().filter(is_current=True).first()
 
@@ -77,9 +79,27 @@ class ReservationService:
             side_rows = [(row.side_id, row.quantity, row.unit_price) for row in previous.side_items.all()]
             drink_rows = [(row.drink_id, row.quantity, row.unit_price) for row in previous.drink_items.all()]
         else:
-            prices = ReservationPricing.current(menu, side, drink)
-            side_rows = [(product.pk, quantity, product.price) for product, quantity in side_selections]
-            drink_rows = [(product.pk, quantity, product.price) for product, quantity in drink_selections]
+            if pricing_period is None:
+                raise ValidationError({'menu': 'دوره قیمت‌گذاری معتبر برای رزرو مشخص نشده است.'})
+
+            prices, side_rows, drink_rows = ReservationPricing.monthly(
+                menu,
+                pricing_period,
+                side,
+                drink,
+                side_selections=side_selections,
+                drink_selections=drink_selections,
+            )
+
+        if not cancelled:
+            ReservationPricing.validate_amounts(
+                prices,
+                food_quantity=data.get('food_quantity', 1),
+                side_quantity=data.get('side_quantity', 1) if side else 0,
+                drink_quantity=data.get('drink_quantity', 1) if drink else 0,
+                side_rows=side_rows,
+                drink_rows=drink_rows,
+            )
 
         if previous is not None:
             previous.is_current = False
@@ -97,6 +117,7 @@ class ReservationService:
             drink_quantity=data.get('drink_quantity', 1) if drink else 0,
             is_current=True,
             is_cancelled=cancelled,
+            is_sealed=False,
             cancelled_by_holiday_id=holiday_id,
         )
 
@@ -124,6 +145,9 @@ class ReservationService:
             ]
         )
 
+        revision.is_sealed = True
+        revision.save(update_fields=('is_sealed',))
+
         return revision
 
     @classmethod
@@ -131,17 +155,22 @@ class ReservationService:
     def create(cls, user, rows: list[dict], *, cutoff_hour: int) -> list[Reservation]:
         menus = {
             menu.pk: menu
-            for menu in Menu.objects.select_for_update()
+            for menu in Menu.objects.select_for_update(of=('self',))
             .filter(pk__in=[row['menu'].pk for row in rows])
             .order_by('pk')
             .select_related('food')
         }
 
+        if any(row['menu'].pk not in menus for row in rows):
+            raise ValidationError({'menu': 'منوی انتخاب‌شده پیدا نشد.'})
+
+        pricing_periods = ReservationPricing.lock_periods(
+            list(menus.values()),
+        )
+
         results = []
         for row in rows:
-            menu = menus.get(row['menu'].pk)
-            if menu is None:
-                raise ValidationError({'menu': 'منوی انتخاب‌شده پیدا نشد.'})
+            menu = menus[row['menu'].pk]
             validate_reservation_window(menu, cutoff_hour)
             if menu.status != MenuStatus.AVAILABLE:
                 raise ValidationError({'menu': 'این منو برای رزرو در دسترس نیست.'})
@@ -156,17 +185,31 @@ class ReservationService:
                 'building_number_snapshot': building.number,
             }
             reservation = Reservation.objects.create(user=user, menu=menu)
-            cls._create_revision(reservation, revision_data)
+            cls._create_revision(
+                reservation,
+                revision_data,
+                pricing_period=pricing_periods[menu.date],
+            )
             results.append(reservation)
         return results
 
     @classmethod
     @transaction.atomic
     def revise(cls, reservation: Reservation, data: dict, *, cancelled: bool = False, cutoff_hour: int) -> Reservation:
-        # Keep lock ordering consistent with reservation creation
-        # and organizational-holiday cancellation: Menu -> Reservation.
+        # Lock order: Menu -> PricingPeriod -> Reservation -> Revision.
+        # Cancellation skips pricing-period resolution.
         menu = Menu.objects.select_for_update().get(pk=reservation.menu_id)
-        reservation = Reservation.objects.select_for_update().select_related('menu__food').get(pk=reservation.pk)
+
+        pricing_period = None
+
+        if not cancelled:
+            pricing_period = ReservationPricing.lock_periods(
+                [menu],
+            )[menu.date]
+
+        reservation = (
+            Reservation.objects.select_for_update(of=('self',)).select_related('menu__food').get(pk=reservation.pk)
+        )
         validate_reservation_window(menu, cutoff_hour)
         previous = reservation.items.filter(is_current=True).first()
 
@@ -238,7 +281,12 @@ class ReservationService:
             elif 'drink' in data:
                 revision_data['drinks'] = [{'drink': drink, 'quantity': drink_quantity}] if drink is not None else []
 
-        cls._create_revision(reservation, revision_data, cancelled=cancelled)
+        cls._create_revision(
+            reservation,
+            revision_data,
+            cancelled=cancelled,
+            pricing_period=pricing_period,
+        )
         new_status = Reservation.Status.CANCELLED if cancelled else Reservation.Status.RESERVED
 
         if reservation.status != new_status:

@@ -12,6 +12,7 @@ SHA="${1:?Usage: deploy-staging-run.sh RELEASE_SHA}"
 ROOT=/opt/food
 STAGING=/opt/food-staging
 EXPECTED_DB=foodesk-staging-v2_postgres_data
+RECOVERY_GUARD="$STAGING/backups/.migration-in-progress"
 
 exec 8>/tmp/foodesk-staging-deploy.lock
 flock -n 8 || {
@@ -33,11 +34,56 @@ health() {
   test "$(docker inspect -f '{{.State.Health.Status}}' "$name")" = healthy
 }
 
+staging_sql() {
+  compose exec -T db sh -ec '
+    test "$POSTGRES_DB" = food_staging
+    test "$POSTGRES_USER" = foodesk_staging
+
+    exec psql -X -qAt       -v ON_ERROR_STOP=1       -U "$POSTGRES_USER"       -d "$POSTGRES_DB"       -c "$1"
+  ' sh "$1"
+}
+
+disable_staging_runtime() {
+  staging_sql "ALTER ROLE foodesk_runtime NOLOGIN;" &&
+  test "$(staging_sql     "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'foodesk_runtime';")" = f
+}
+
+enable_staging_runtime() {
+  staging_sql "ALTER ROLE foodesk_runtime LOGIN;" &&
+  test "$(staging_sql     "SELECT rolcanlogin FROM pg_roles WHERE rolname = 'foodesk_runtime';")" = t
+}
+
+verify_staging_quiescence() {
+  local container
+  local active_connections
+
+  for container in food-staging-backend-1 food-staging-frontend-1; do
+    test "$(docker inspect -f '{{.State.Running}}' "$container")" = false ||
+      return 1
+  done
+
+  active_connections="$(staging_sql "
+    SELECT COUNT(*)
+    FROM pg_stat_activity
+    WHERE datname = current_database()
+      AND backend_type = 'client backend'
+      AND pid <> pg_backend_pid();
+  ")" || return 1
+
+  test "$active_connections" = 0
+}
+
 echo "=== VERIFY ENVIRONMENT ==="
 
 test -f "$STAGING/.env"
 test -f "$STAGING/compose.yaml"
 test -d "$STAGING/backups"
+
+if [[ -e "$RECOVERY_GUARD" ]]; then
+  echo "ERROR: Previous staging migration requires recovery review"
+  echo "STAGING_RECOVERY_REQUIRED=YES"
+  exit 1
+fi
 
 test "$(compose config --format json |
   python3 -c 'import json,sys; print(json.load(sys.stdin)["name"])')" \
@@ -88,6 +134,17 @@ if [[ "$OLD_SHA" == "$SHA" ]]; then
     expected="ghcr.io/itpars2026/foodesk-${service}:${SHA}"
     test "$actual" = "$expected"
   done
+
+  echo "=== VERIFY STAGING FINANCIAL INTEGRITY ==="
+
+  STAGING_RELEASE_SHA="$SHA" compose run \
+    --rm --no-deps --pull never \
+    --entrypoint python \
+    backend manage.py verify_financial_integrity \
+    --expected-database food_staging \
+    --require-runtime-role
+
+  echo "STAGING_FINANCIAL_GATE=SUCCESS"
 
   echo "STAGING_DEPLOY=ALREADY_CURRENT"
   exit 0
@@ -236,14 +293,9 @@ create_staging_backup() {
   echo "STAGING_BACKUP_VERIFIED=YES"
 }
 
-create_staging_backup
-
-cp -p "$STAGING/.env" "$env_backup"
-
-echo "BACKUP=$backup"
-
 migration_started=0
 deploy_started=0
+maintenance_started=0
 
 restore_staging_env() {
   python3 - "$1" "$2" <<'RESTORE_PY'
@@ -295,7 +347,31 @@ on_exit() {
   if (( result != 0 )); then
     echo "STAGING_DEPLOY_FAILED=$result"
 
-    if (( deploy_started )); then
+    if (( maintenance_started || migration_started )); then
+      echo "=== STAGING FAIL-CLOSED ==="
+
+      if disable_staging_runtime; then
+        echo "STAGING_RUNTIME_BLOCKED=YES"
+      else
+        echo "CRITICAL: STAGING RUNTIME BLOCK FAILED"
+      fi
+
+      if compose stop frontend backend; then
+        if verify_staging_quiescence; then
+          echo "STAGING_APPLICATION_STOPPED=YES"
+        else
+          echo "CRITICAL: STAGING QUIESCENCE VERIFICATION FAILED"
+        fi
+      else
+        echo "CRITICAL: STAGING APPLICATION STOP FAILED"
+      fi
+
+      echo "APPLICATION_ROLLBACK=BLOCKED"
+      echo "STAGING_RECOVERY_REQUIRED=YES"
+      echo "RECOVERY_GUARD=$RECOVERY_GUARD"
+      echo "BACKUP=$backup"
+
+    elif (( deploy_started )); then
       echo "=== ROLLBACK APPLICATION ==="
 
       if ! restore_staging_env "$env_backup" "$STAGING/.env"; then
@@ -340,6 +416,53 @@ on_exit() {
 }
 
 trap on_exit EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+if (( PENDING_COUNT > 0 )); then
+  echo "=== CREATE STAGING RECOVERY GUARD ==="
+
+  (
+    set -o noclobber
+
+    printf 'SHA=%s\nOLD_SHA=%s\nBACKUP=%s\nENV_BACKUP=%s\n' \
+      "$SHA" "$OLD_SHA" "$backup" "$env_backup" > "$RECOVERY_GUARD"
+  )
+
+  maintenance_started=1
+
+  sync -f "$RECOVERY_GUARD"
+
+  echo "=== VERIFY STAGING ADMIN IDENTITY ==="
+
+  test "$(staging_sql     "SELECT current_database() || ':' || current_user;")" \
+    = food_staging:foodesk_staging
+
+  echo "=== STOP STAGING APPLICATION ==="
+
+  compose stop frontend backend
+
+  echo "=== BLOCK STAGING RUNTIME ==="
+
+  disable_staging_runtime
+
+  echo "=== VERIFY STAGING QUIESCENCE ==="
+
+  verify_staging_quiescence
+
+  echo "STAGING_QUIESCENCE=VERIFIED"
+fi
+
+echo "=== CREATE VERIFIED STAGING BACKUP ==="
+
+create_staging_backup
+
+cp -p "$STAGING/.env" "$env_backup"
+
+sha256sum "$backup" > "$backup.sha256"
+sha256sum -c "$backup.sha256"
+
+echo "BACKUP=$backup"
 
 if (( PENDING_COUNT > 0 )); then
   echo "=== APPLY STAGING MIGRATIONS ==="
@@ -349,9 +472,33 @@ if (( PENDING_COUNT > 0 )); then
     --rm --no-deps --pull never \
     --entrypoint python \
     migrator manage.py migrate --noinput
+
+  echo "=== VERIFY STAGING MIGRATION COMPLETION ==="
+
+  STAGING_RELEASE_SHA="$SHA" compose run \
+    --rm --no-deps --pull never \
+    --entrypoint python \
+    migrator manage.py migrate --check
+
+  echo "=== RESTORE STAGING RUNTIME LOGIN ==="
+
+  enable_staging_runtime
+
+  echo "STAGING_RUNTIME_LOGIN=RESTORED"
 else
   echo "STAGING_MIGRATIONS=SKIPPED_NO_PENDING"
 fi
+
+echo "=== VERIFY STAGING FINANCIAL INTEGRITY ==="
+
+STAGING_RELEASE_SHA="$SHA" compose run \
+  --rm --no-deps --pull never \
+  --entrypoint python \
+  backend manage.py verify_financial_integrity \
+  --expected-database food_staging \
+  --require-runtime-role
+
+echo "STAGING_FINANCIAL_GATE=SUCCESS"
 
 echo "=== UPDATE STAGING RELEASE ==="
 deploy_started=1
@@ -422,6 +569,13 @@ echo "=== VERIFY PRODUCTION ==="
 for c in db backend frontend; do
   health "$c"
 done
+
+if (( maintenance_started )); then
+  rm -- "$RECOVERY_GUARD"
+  maintenance_started=0
+
+  echo "STAGING_RECOVERY_GUARD=CLEARED"
+fi
 
 echo "STAGING_DEPLOY=SUCCESS"
 echo "RELEASE=$SHA"

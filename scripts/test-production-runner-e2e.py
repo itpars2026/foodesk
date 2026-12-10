@@ -395,6 +395,21 @@ elif args[0] == "compose":
 
             print("MOCK_MIGRATION_APPLIED")
 
+        elif "verify_financial_integrity" in args:
+            assert "backend" in args
+            assert "migrator" not in args
+            assert "--expected-database" in args
+            assert "food_reservation" in args
+            assert "--require-runtime-role" in args
+
+            if scenario in (
+                "financial_failure",
+                "ordinary_financial_failure",
+            ):
+                sys.exit("MOCK_FINANCIAL_INTEGRITY_FAILURE")
+
+            print("FINANCIAL_INTEGRITY=SUCCESS")
+
         elif "--check" in args:
             assert "backend" in args
 
@@ -628,6 +643,7 @@ else:
             "migrate --noinput",
             "ALTER ROLE foodesk_runtime LOGIN",
             "migrate --check",
+            "backend manage.py verify_financial_integrity",
             "compose up",
             "maintenance off",
         )
@@ -636,10 +652,48 @@ else:
 
         self.assertEqual(positions, sorted(positions))
 
+    def test_financial_failure_after_migration(self):
+        result = self.execute("financial_failure")
+
+        self.assertNotEqual(result["rc"], 0, result["output"])
+        self.assertTrue(result["guard"])
+        self.assertTrue(result["maintenance"])
+
+        self.assertIn(
+            "MOCK_FINANCIAL_INTEGRITY_FAILURE",
+            result["output"],
+        )
+        self.assertIn("migrate --noinput", result["calls"])
+        self.assertNotIn("compose up", result["calls"])
+        self.assertNotIn("maintenance off", result["calls"])
+
+        self.assertNotIn(
+            "PRODUCTION_FINANCIAL_GATE=SUCCESS",
+            result["output"],
+        )
+
+    def test_financial_failure_without_migration(self):
+        result = self.execute("ordinary_financial_failure")
+
+        self.assertNotEqual(result["rc"], 0, result["output"])
+        self.assertFalse(result["guard"])
+        self.assertFalse(result["maintenance"])
+
+        self.assertIn(
+            "MOCK_FINANCIAL_INTEGRITY_FAILURE",
+            result["output"],
+        )
+        self.assertNotIn("compose up", result["calls"])
+        self.assertNotIn("migrate --noinput", result["calls"])
+
     def test_ordinary_deployment(self):
         result = self.execute("ordinary_success")
 
         self.assertEqual(result["rc"], 0, result["output"])
+        self.assertIn(
+            "PRODUCTION_FINANCIAL_GATE=SUCCESS",
+            result["output"],
+        )
         self.assertFalse(result["guard"])
         self.assertFalse(result["maintenance"])
         self.assertNotIn("migrate --noinput", result["calls"])

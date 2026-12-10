@@ -21,6 +21,7 @@ from food.models import (
     ReservationSideItem,
     Side,
 )
+from food.tests import prepare_monthly_prices
 from food.wallet import current_month_wallet
 
 
@@ -56,6 +57,7 @@ class WalletTests(TestCase):
         )
 
     def setUp(self):
+        self.prepared_months = set()
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
 
@@ -69,12 +71,16 @@ class WalletTests(TestCase):
         status=Reservation.Status.RESERVED,
         price=100000,
         quantity=1,
+        sealed=True,
     ):
         menu = Menu.objects.create(
             category=MenuCategory.objects.get(slug='iranian'),
             date=gregorian(year, month, day),
             food=self.food,
         )
+        if (year, month) not in self.prepared_months:
+            prepare_monthly_prices(menu)
+            self.prepared_months.add((year, month))
         reservation = Reservation.objects.create(
             user=user or self.user,
             menu=menu,
@@ -84,6 +90,7 @@ class WalletTests(TestCase):
             reservation=reservation,
             food_price=price,
             food_quantity=quantity,
+            is_sealed=sealed,
             is_current=True,
             is_cancelled=(status == Reservation.Status.CANCELLED),
         )
@@ -153,6 +160,7 @@ class WalletTests(TestCase):
             day=5,
             price=100000,
             quantity=2,
+            sealed=False,
         )
 
         ReservationSideItem.objects.create(
@@ -167,6 +175,9 @@ class WalletTests(TestCase):
             quantity=3,
             unit_price=8000,
         )
+
+        item.is_sealed = True
+        item.save(update_fields=['is_sealed'])
 
         # Food 200000 + sides 30000 + drinks 24000
         result = self.summary(1405, 8)

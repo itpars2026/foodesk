@@ -15,6 +15,8 @@ const catalogPermissions = [
   'food.change_drink',
   'food.add_menu',
   'food.change_menu',
+  'food.add_menucategory',
+  'food.change_menucategory',
 ] as const
 
 export function isManager(user: User): boolean {
@@ -33,7 +35,10 @@ export function canCreateEmployee(user: User): boolean {
 
 
 export function canAccessCatalog(user: User): boolean {
-  return isManager(user) || (
+  return isManager(user) ||
+    hasPermission(user, 'food.view_menucategory') ||
+    hasPermission(user, 'food.manage_monthly_pricing') ||
+    hasPermission(user, 'food.view_monthly_pricing') || (
     user.is_active && user.roles.includes('hrFood')
   )
 }

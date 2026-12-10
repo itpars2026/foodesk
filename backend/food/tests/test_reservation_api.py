@@ -8,6 +8,8 @@ from unittest.mock import patch
 from core.models import Building, Department
 from core.services import create_employee
 from food.models import Drink, Food, Menu, MenuCategory, Reservation, Side
+from food.selectors.menus import weekly_menus
+from food.tests import prepare_monthly_prices
 
 
 class ReservationAPITests(TestCase):
@@ -52,6 +54,8 @@ class ReservationAPITests(TestCase):
             date=self.menu.date,
             food=self.food,
         )
+        prepare_monthly_prices(self.menu)
+
         response = self.client.post(
             reverse('reservation-list'),
             {
@@ -71,9 +75,11 @@ class ReservationAPITests(TestCase):
         self.assertEqual({row['category']['slug'] for row in same_day}, {'iranian', 'foreign'})
         self.assertTrue(all(row['reservation'] is not None for row in same_day))
 
-    def test_catalog_repricing_preserves_revision_history(self):
+    def test_catalog_repricing_cannot_change_monthly_reservation_prices(self):
         side = Side.objects.create(name='Salad', price=200_000)
         drink = Drink.objects.create(name='Doogh', price=150_000)
+
+        prepare_monthly_prices(self.menu)
 
         created = self.client.post(
             reverse('reservation-list'),
@@ -114,11 +120,11 @@ class ReservationAPITests(TestCase):
         self.assertEqual(updated.status_code, 200, updated.content)
 
         edited = reservation.current_item
-        self.assertEqual(edited.food_price, 2_100_000)
-        self.assertEqual(edited.side_price, 300_000)
-        self.assertEqual(edited.drink_price, 250_000)
+        self.assertEqual(edited.food_price, 1_100_000)
+        self.assertEqual(edited.side_price, 200_000)
+        self.assertEqual(edited.drink_price, 150_000)
         self.assertEqual(edited.food_quantity, 2)
-        self.assertEqual(edited.total_price, 4_750_000)
+        self.assertEqual(edited.total_price, 2_550_000)
 
         cancelled = self.client.post(
             reverse('reservation-cancel', kwargs={'pk': reservation_id}),
@@ -127,9 +133,9 @@ class ReservationAPITests(TestCase):
 
         cancelled_item = reservation.current_item
         self.assertTrue(cancelled_item.is_cancelled)
-        self.assertEqual(cancelled_item.food_price, 2_100_000)
-        self.assertEqual(cancelled_item.side_price, 300_000)
-        self.assertEqual(cancelled_item.drink_price, 250_000)
+        self.assertEqual(cancelled_item.food_price, 1_100_000)
+        self.assertEqual(cancelled_item.side_price, 200_000)
+        self.assertEqual(cancelled_item.drink_price, 150_000)
         self.assertEqual(cancelled_item.total_price, 0)
 
         self.food.price = 3_000_000
@@ -150,16 +156,16 @@ class ReservationAPITests(TestCase):
         current = reservation.current_item
 
         self.assertEqual(reservation.status, Reservation.Status.RESERVED)
-        self.assertEqual(current.food_price, 3_100_000)
-        self.assertEqual(current.side_price, 400_000)
-        self.assertEqual(current.drink_price, 350_000)
-        self.assertEqual(current.total_price, 3_850_000)
+        self.assertEqual(current.food_price, 1_100_000)
+        self.assertEqual(current.side_price, 200_000)
+        self.assertEqual(current.drink_price, 150_000)
+        self.assertEqual(current.total_price, 1_450_000)
 
         history = list(reservation.items.order_by('pk'))
         self.assertEqual(len(history), 4)
         self.assertEqual(
             [item.food_price for item in history],
-            [1_100_000, 2_100_000, 2_100_000, 3_100_000],
+            [1_100_000, 1_100_000, 1_100_000, 1_100_000],
         )
         self.assertEqual(
             [item.is_current for item in history],
@@ -171,6 +177,8 @@ class ReservationAPITests(TestCase):
         yogurt = Side.objects.create(name='Yogurt', price=100_000)
         doogh = Drink.objects.create(name='Doogh', price=150_000)
         cola = Drink.objects.create(name='Cola', price=120_000)
+
+        prepare_monthly_prices(self.menu)
 
         response = self.client.post(
             reverse('reservation-list'),
@@ -232,6 +240,8 @@ class ReservationAPITests(TestCase):
         salad = Side.objects.create(name='Salad', price=200_000)
         yogurt = Side.objects.create(name='Yogurt', price=100_000)
         doogh = Drink.objects.create(name='Doogh', price=150_000)
+
+        prepare_monthly_prices(self.menu)
 
         created = self.client.post(
             reverse('reservation-list'),
@@ -296,9 +306,11 @@ class ReservationAPITests(TestCase):
         self.assertEqual(previous.drink_items.count(), 1)
         self.assertEqual(previous.total_price, 1_750_000)
 
-    def test_multiselect_cancel_and_restore_reprices_items(self):
+    def test_multiselect_cancel_and_restore_preserves_monthly_prices(self):
         salad = Side.objects.create(name='Salad', price=200_000)
         doogh = Drink.objects.create(name='Doogh', price=150_000)
+
+        prepare_monthly_prices(self.menu)
 
         created = self.client.post(
             reverse('reservation-list'),
@@ -363,19 +375,19 @@ class ReservationAPITests(TestCase):
 
         self.assertEqual(reservation.status, Reservation.Status.RESERVED)
         self.assertFalse(current.is_cancelled)
-        self.assertEqual(current.food_price, 2_100_000)
-        self.assertEqual(current.total_price, 3_200_000)
+        self.assertEqual(current.food_price, 1_100_000)
+        self.assertEqual(current.total_price, 1_800_000)
 
         restored_side = current.side_items.get(side=salad)
         restored_drink = current.drink_items.get(drink=doogh)
 
         self.assertEqual(
             (restored_side.quantity, restored_side.unit_price),
-            (2, 300_000),
+            (2, 200_000),
         )
         self.assertEqual(
             (restored_drink.quantity, restored_drink.unit_price),
-            (2, 250_000),
+            (2, 150_000),
         )
 
         initial.refresh_from_db()
@@ -399,6 +411,8 @@ class ReservationAPITests(TestCase):
 
     def test_legacy_side_removal_clears_multiselect_rows(self):
         side = Side.objects.create(name='Salad', price=200_000)
+
+        prepare_monthly_prices(self.menu)
 
         created = self.client.post(
             reverse('reservation-list'),
@@ -443,6 +457,8 @@ class ReservationAPITests(TestCase):
     def test_legacy_drink_removal_clears_multiselect_rows(self):
         drink = Drink.objects.create(name='Doogh Legacy', price=150_000)
 
+        prepare_monthly_prices(self.menu)
+
         created = self.client.post(
             reverse('reservation-list'),
             {
@@ -480,6 +496,8 @@ class ReservationAPITests(TestCase):
     def test_legacy_side_replaces_multiple_sides(self):
         salad = Side.objects.create(name='Salad Multi', price=200_000)
         yogurt = Side.objects.create(name='Yogurt Multi', price=100_000)
+
+        prepare_monthly_prices(self.menu)
 
         created = self.client.post(
             reverse('reservation-list'),
@@ -538,6 +556,8 @@ class ReservationAPITests(TestCase):
             },
         ]
 
+        prepare_monthly_prices(self.menu)
+
         for payload in payloads:
             with self.subTest(payload=payload):
                 response = self.client.post(
@@ -563,6 +583,8 @@ class ReservationAPITests(TestCase):
                 )
 
     def test_create_reservation_with_building(self):
+        prepare_monthly_prices(self.menu)
+
         response = self.client.post(
             reverse('reservation-list'),
             {
@@ -587,6 +609,8 @@ class ReservationAPITests(TestCase):
     def test_employee_can_create_week_reservations_with_optional_sides_and_drinks(self):
         side = Side.objects.create(name='Salad', price=200_000)
         drink = Drink.objects.create(name='Doogh', price=150_000)
+
+        prepare_monthly_prices(self.menu)
 
         response = self.client.post(
             reverse('reservation-list'),
@@ -619,6 +643,8 @@ class ReservationAPITests(TestCase):
 
     def test_reservation_edit_and_cancel_keep_history_and_price_snapshots(self):
         side = Side.objects.create(name='Salad', price=200_000)
+
+        prepare_monthly_prices(self.menu)
 
         create_response = self.client.post(
             reverse('reservation-list'),
@@ -658,7 +684,7 @@ class ReservationAPITests(TestCase):
         self.assertIsNone(current_item.side)
         self.assertEqual(current_item.side_price, 0)
         self.assertEqual(old_item.food_price, 1_100_000)
-        self.assertEqual(current_item.food_price, 2_100_000)
+        self.assertEqual(current_item.food_price, 1_100_000)
 
         self.assertEqual(old_item.building_id, self.building.pk)
         self.assertEqual(current_item.building_id, self.building.pk)
@@ -689,6 +715,8 @@ class ReservationAPITests(TestCase):
             date='2000-01-02',
             food=self.food,
         )
+
+        prepare_monthly_prices(self.menu, past_menu)
 
         past_response = self.client.post(
             reverse('reservation-list'),
@@ -762,6 +790,8 @@ class ReservationAPITests(TestCase):
             tzinfo=timezone.get_default_timezone(),
         )
 
+        prepare_monthly_prices(self.menu)
+
         with patch('food.services.deadlines._local_now', return_value=cutoff):
             response = self.client.post(
                 reverse('reservation-list'),
@@ -781,6 +811,17 @@ class ReservationAPITests(TestCase):
         self.assertEqual(Reservation.objects.count(), 0)
 
     def test_configurable_cutoff_matches_weekly_menu_and_service(self):
+
+        prepare_monthly_prices(self.menu)
+
+        priced_menu = weekly_menus(
+            self.user,
+            self.menu.date,
+        ).get(pk=self.menu.pk)
+
+        self.assertEqual(priced_menu.pricing_status, 'ready')
+        self.assertEqual(priced_menu.monthly_food_price, 1_100_000)
+
         from rest_framework.exceptions import ValidationError
 
         from food.serializers import WeeklyMenuSerializer
@@ -811,7 +852,7 @@ class ReservationAPITests(TestCase):
                     patch('food.services.deadlines._local_now', return_value=current),
                 ):
                     self.assertEqual(
-                        serializer.get_can_reserve(self.menu),
+                        serializer.get_can_reserve(priced_menu),
                         expected,
                     )
 
@@ -831,6 +872,8 @@ class ReservationAPITests(TestCase):
             0,
             tzinfo=timezone.get_default_timezone(),
         )
+
+        prepare_monthly_prices(self.menu)
 
         with patch('food.services.deadlines._local_now', return_value=current):
             response = self.client.post(
@@ -861,6 +904,8 @@ class ReservationAPITests(TestCase):
             tzinfo=timezone.get_default_timezone(),
         )
 
+        prepare_monthly_prices(self.menu)
+
         with patch('food.services.deadlines._local_now', return_value=current):
             response = self.client.post(
                 reverse('reservation-list'),
@@ -878,7 +923,9 @@ class ReservationAPITests(TestCase):
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(Reservation.objects.count(), 1)
 
-    def test_weekly_menu_shows_current_catalog_price(self):
+    def test_weekly_menu_shows_locked_monthly_price(self):
+        prepare_monthly_prices(self.menu)
+
         original_menu_price = self.menu.food_price
 
         self.food.price = 2_000_000
@@ -896,7 +943,8 @@ class ReservationAPITests(TestCase):
 
         menu_data = next(item for item in response.json() if item['id'] == self.menu.pk)
 
-        self.assertEqual(menu_data['food_price'], 2_100_000)
+        self.assertEqual(menu_data['food_price'], 1_100_000)
+        self.assertEqual(menu_data['pricing_status'], 'ready')
 
         created = self.client.post(
             reverse('reservation-list'),
@@ -918,6 +966,9 @@ class ReservationAPITests(TestCase):
         )
 
     def test_employee_can_load_weekly_menu_and_only_sees_own_reservations(self):
+
+        prepare_monthly_prices(self.menu)
+
         response = self.client.get(
             reverse('reservation-weekly'),
             {'start': '2099-01-01'},
@@ -937,6 +988,8 @@ class ReservationAPITests(TestCase):
             name='Doogh',
             price=150_000,
         )
+
+        prepare_monthly_prices(self.menu)
 
         created = self.client.post(
             reverse('reservation-list'),
@@ -978,6 +1031,8 @@ class ReservationAPITests(TestCase):
         self.assertEqual(reservation.current_item.drink_quantity, 1)
 
     def test_employee_cannot_read_another_employees_reservation(self):
+        prepare_monthly_prices(self.menu)
+
         created = self.client.post(
             reverse('reservation-list'),
             {
@@ -1024,6 +1079,8 @@ class ReservationAPITests(TestCase):
             food=self.food,
         )
 
+        prepare_monthly_prices(self.menu, past_menu)
+
         response = self.client.post(
             reverse('reservation-list'),
             {
@@ -1058,6 +1115,8 @@ class ReservationAPITests(TestCase):
         self.assertTrue(employee.must_change_password)
         self.client.force_login(employee)
 
+        prepare_monthly_prices(self.menu)
+
         response = self.client.get(reverse('reservation-list'))
 
         self.assertEqual(response.status_code, 403, response.content)
@@ -1077,6 +1136,8 @@ class ReservationAPITests(TestCase):
             date='2099-01-04',
             food=food,
         )
+
+        prepare_monthly_prices(self.menu, menu)
 
         created = self.client.post(
             reverse('reservation-list'),
@@ -1148,6 +1209,8 @@ class ReservationAPITests(TestCase):
         self.assertEqual(final_item.building_number_snapshot, '07')
 
     def test_cancelled_reservation_cannot_be_restored_after_cutoff(self):
+        prepare_monthly_prices(self.menu)
+
         created = self.client.post(
             reverse('reservation-list'),
             {
@@ -1198,6 +1261,8 @@ class ReservationAPITests(TestCase):
         )
 
     def test_create_reservation_requires_building(self):
+        prepare_monthly_prices(self.menu)
+
         response = self.client.post(
             reverse('reservation-list'),
             {
@@ -1219,6 +1284,8 @@ class ReservationAPITests(TestCase):
             number='08',
             is_active=False,
         )
+
+        prepare_monthly_prices(self.menu)
 
         response = self.client.post(
             reverse('reservation-list'),
@@ -1245,6 +1312,8 @@ class ReservationAPITests(TestCase):
 
         self.user.profile.refresh_from_db()
         self.assertEqual(self.user.profile.building_id, self.building.pk)
+
+        prepare_monthly_prices(self.menu)
 
         created = self.client.post(
             reverse('reservation-list'),
@@ -1292,6 +1361,8 @@ class ReservationAPITests(TestCase):
         self.assertEqual(response_item['building_number_snapshot'], '08')
 
     def test_building_number_change_does_not_rewrite_reservation_snapshot(self):
+        prepare_monthly_prices(self.menu)
+
         created = self.client.post(
             reverse('reservation-list'),
             {
@@ -1343,6 +1414,8 @@ class ReservationAPITests(TestCase):
         )
 
     def test_revision_rejects_inactive_building(self):
+        prepare_monthly_prices(self.menu)
+
         created = self.client.post(
             reverse('reservation-list'),
             {
@@ -1381,6 +1454,8 @@ class ReservationAPITests(TestCase):
         )
 
     def test_revision_preserves_existing_inactive_building(self):
+        prepare_monthly_prices(self.menu)
+
         created = self.client.post(
             reverse('reservation-list'),
             {
@@ -1419,26 +1494,23 @@ class ReservationAPITests(TestCase):
         self.assertEqual(self.user.profile.building_id, self.building.pk)
 
     def test_legacy_reservation_can_be_cancelled_without_building(self):
-        created = self.client.post(
-            reverse('reservation-list'),
-            {
-                'reservations': [
-                    {
-                        'menu': self.menu.pk,
-                        'building': self.building.pk,
-                    }
-                ]
-            },
-            content_type='application/json',
+        # Construct a genuine legacy reservation without
+        # rewriting immutable financial history.
+        prepare_monthly_prices(self.menu)
+        reservation = Reservation.objects.create(
+            user=self.user,
+            menu=self.menu,
+            status=Reservation.Status.RESERVED,
         )
-        self.assertEqual(created.status_code, 201, created.content)
-        reservation_id = created.json()[0]['id']
-
-        reservation = Reservation.objects.get(pk=reservation_id)
-        reservation.items.update(
+        reservation.items.create(
+            food_price=self.menu.food.total_price,
+            food_quantity=1,
             building=None,
             building_number_snapshot=None,
         )
+        reservation_id = reservation.pk
+        self.assertEqual(reservation.items.count(), 1)
+        self.assertTrue(reservation.current_item.is_sealed)
 
         cancelled = self.client.post(reverse('reservation-cancel', kwargs={'pk': reservation_id}))
         self.assertEqual(cancelled.status_code, 200, cancelled.content)
@@ -1455,26 +1527,24 @@ class ReservationAPITests(TestCase):
         self.assertIsNone(cancelled.json()['current_item']['building_number_snapshot'])
 
     def test_legacy_cancelled_reservation_requires_building_for_reactivation(self):
-        created = self.client.post(
-            reverse('reservation-list'),
-            {
-                'reservations': [
-                    {
-                        'menu': self.menu.pk,
-                        'building': self.building.pk,
-                    }
-                ]
-            },
-            content_type='application/json',
-        )
-        self.assertEqual(created.status_code, 201, created.content)
-        reservation_id = created.json()[0]['id']
+        # Construct a genuine legacy reservation without
+        # rewriting immutable financial history.
+        prepare_monthly_prices(self.menu)
 
-        reservation = Reservation.objects.get(pk=reservation_id)
-        reservation.items.update(
+        reservation = Reservation.objects.create(
+            user=self.user,
+            menu=self.menu,
+            status=Reservation.Status.RESERVED,
+        )
+        reservation.items.create(
+            food_price=self.menu.food.total_price,
+            food_quantity=1,
             building=None,
             building_number_snapshot=None,
         )
+        reservation_id = reservation.pk
+        self.assertEqual(reservation.items.count(), 1)
+        self.assertTrue(reservation.current_item.is_sealed)
 
         cancelled = self.client.post(reverse('reservation-cancel', kwargs={'pk': reservation_id}))
         self.assertEqual(cancelled.status_code, 200, cancelled.content)
@@ -1515,3 +1585,64 @@ class ReservationAPITests(TestCase):
         self.assertEqual(current_item.food_quantity, 2)
         self.assertEqual(current_item.building_id, self.building.pk)
         self.assertEqual(current_item.building_number_snapshot, '07')
+
+    def test_weekly_menu_without_pricing_period_is_not_reservable(self):
+        response = self.client.get(
+            reverse('reservation-weekly'),
+            {'start': '2099-01-01'},
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+
+        menu_data = next(item for item in response.json() if item['id'] == self.menu.pk)
+
+        self.assertIsNone(menu_data['food_price'])
+        self.assertEqual(menu_data['pricing_status'], 'period_missing')
+        self.assertFalse(menu_data['can_reserve'])
+
+    def test_weekly_menu_with_zero_monthly_price_is_reservable(self):
+        Food.objects.filter(pk=self.food.pk).update(
+            price=0,
+            container_price=0,
+        )
+
+        prepare_monthly_prices(self.menu)
+
+        response = self.client.get(
+            reverse('reservation-weekly'),
+            {'start': '2099-01-01'},
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+
+        menu_data = next(item for item in response.json() if item['id'] == self.menu.pk)
+
+        self.assertEqual(menu_data['food_price'], 0)
+        self.assertEqual(menu_data['pricing_status'], 'ready')
+        self.assertTrue(menu_data['can_reserve'])
+
+    def test_weekly_menu_with_unpriced_food_is_not_reservable(self):
+        prepare_monthly_prices(self.menu)
+
+        unpriced_food = Food.objects.create(
+            name='Unpriced weekly food',
+            price=100_000,
+            container_price=10_000,
+        )
+
+        Menu.objects.filter(pk=self.menu.pk).update(
+            food=unpriced_food,
+        )
+
+        response = self.client.get(
+            reverse('reservation-weekly'),
+            {'start': '2099-01-01'},
+        )
+
+        self.assertEqual(response.status_code, 200, response.content)
+
+        menu_data = next(item for item in response.json() if item['id'] == self.menu.pk)
+
+        self.assertIsNone(menu_data['food_price'])
+        self.assertEqual(menu_data['pricing_status'], 'price_missing')
+        self.assertFalse(menu_data['can_reserve'])

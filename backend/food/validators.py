@@ -5,6 +5,9 @@ from PIL import Image, UnidentifiedImageError
 MAX_IMAGE_SIZE = 10 * 1024 * 1024  # 10 MiB
 MAX_IMAGE_PIXELS = 20_000_000
 
+MAX_PRICE = 2**53 - 1
+MAX_PRICING_YEAR = 9376
+
 ALLOWED_IMAGE_FORMATS = frozenset(
     {
         'JPEG',
@@ -85,3 +88,24 @@ def validate_holiday_notification_payload(holiday_id: int, date_label: str) -> N
 
     if not isinstance(date_label, str) or not date_label.strip():
         raise ValidationError('تاریخ تعطیلی الزامی است.')
+
+
+def validate_pricing_period(year: object, month: object) -> None:
+    """Validate the supported complete Jalali month domain."""
+    if type(year) is not int or type(month) is not int:
+        raise ValidationError('سال و ماه باید عدد صحیح باشند.')
+
+    if not 1 <= year <= MAX_PRICING_YEAR or not 1 <= month <= 12:
+        raise ValidationError('سال یا ماه شمسی معتبر نیست.')
+
+
+def validate_price(value: object) -> int:
+    """Validate a non-negative, JSON-safe integer price."""
+    if type(value) is not int or not 0 <= value <= MAX_PRICE:
+        raise ValidationError('قیمت باید عدد صحیح، غیرمنفی و در محدوده مجاز باشد.')
+
+    return value
+
+
+def normalize_category(value: str) -> str:
+    return ' '.join(value.split()).translate(str.maketrans({'ي': 'ی', 'ك': 'ک'})).casefold()

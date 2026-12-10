@@ -26,12 +26,12 @@ from core.models import (
     Profile,
     SiteSettings,
 )
-from core.permissions import IsCatalogReaderOrManager
 from core.roles import ASSIGNABLE_PERMISSIONS, EMPLOYEE_ROLE, VIEWER_ROLE
 from core.selectors.groups import group_members
 from core.selectors.notifications import visible_notifications
 from core.selectors.permissions import assignable_permissions
 from core.selectors.profiles import profile_options
+from food.permissions import IsCatalogReaderOrManager
 
 
 class CoreCompatibilityTests(TestCase):

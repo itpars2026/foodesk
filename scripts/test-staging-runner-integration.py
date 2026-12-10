@@ -94,6 +94,9 @@ if args[0] == "inspect":
         else:
             sys.exit(2)
 
+    elif ".State.Running" in command:
+        print("false")
+
     elif "Health.Status" in command:
         print("healthy")
 
@@ -160,11 +163,28 @@ elif args[0] == "compose":
         else:
             sys.exit("UNEXPECTED_MIGRATION")
 
-    elif (
-        "exec" in args
-        and os.environ.get("MOCK_STAGE") == "migration_failure"
-    ):
-        sys.stdout.buffer.write(b"MOCK_DATABASE_BACKUP_CONTENT")
+    elif "stop" in args:
+        if args[-2:] != ["frontend", "backend"]:
+            sys.exit("INVALID_STOP_TARGET")
+
+    elif "exec" in args:
+        command = " ".join(args)
+
+        if "ALTER ROLE foodesk_runtime NOLOGIN" in command:
+            pass
+        elif "SELECT rolcanlogin" in command:
+            print("f")
+        elif "current_database() ||" in command:
+            print("food_staging:foodesk_staging")
+        elif "pg_stat_activity" in command:
+            print("0")
+        elif (
+            "pg_dump" in command
+            and os.environ.get("MOCK_STAGE") == "migration_failure"
+        ):
+            sys.stdout.buffer.write(b"MOCK_DATABASE_BACKUP_CONTENT")
+        else:
+            sys.exit("UNEXPECTED_DOCKER_COMPOSE_OPERATION")
 
     else:
         sys.exit("UNEXPECTED_DOCKER_COMPOSE_OPERATION")
@@ -311,13 +331,53 @@ else:
                 self.assertEqual(len(dumps), 1)
                 self.assertEqual(len(envs), 1)
                 self.assertGreater(dumps[0].stat().st_size, 0)
+                self.assertTrue(
+                    Path(str(dumps[0]) + ".sha256").is_file()
+                )
                 self.assertFalse(
                     any(".partial" in p.name for p in backup_files)
+                )
+            elif approved:
+                self.assertEqual(
+                    {p.name for p in backup_files},
+                    {".migration-in-progress"},
                 )
             else:
                 self.assertEqual(backup_files, [])
 
+            guard = staging / "backups/.migration-in-progress"
+
+            self.assertEqual(guard.exists(), approved)
+
+            if approved:
+                self.assertIn(
+                    "APPLICATION_ROLLBACK=BLOCKED",
+                    result.stdout,
+                )
+                self.assertIn(
+                    "STAGING_RECOVERY_REQUIRED=YES",
+                    result.stdout,
+                )
+                self.assertIn(
+                    "STAGING_RUNTIME_BLOCKED=YES",
+                    result.stdout,
+                )
+
             calls = docker_log.read_text()
+
+            if approved:
+                self.assertIn("stop frontend backend", calls)
+                self.assertIn(
+                    "ALTER ROLE foodesk_runtime NOLOGIN",
+                    calls,
+                )
+                self.assertNotIn(
+                    "ALTER ROLE foodesk_runtime LOGIN;",
+                    calls,
+                )
+            else:
+                self.assertNotIn("stop frontend backend", calls)
+                self.assertNotIn("ALTER ROLE", calls)
             self.assertIn("migrator manage.py migrate --plan", calls)
             self.assertNotIn("backend manage.py migrate", calls)
             self.assertNotIn(" up ", f" {calls} ")

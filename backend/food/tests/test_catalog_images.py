@@ -219,3 +219,246 @@ class CatalogImageTests(TestCase):
 
                 with instance.image.open('rb') as file, Image.open(file) as image:
                     self.assertEqual(image.format, 'WEBP')
+
+    def test_image_only_patch_preserves_base_and_monthly_prices(self):
+        from rest_framework.test import APIClient
+
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        from food.models import PricingAuditLog
+        from food.services.monthly_pricing import MonthlyPricingService
+
+        actor = get_user_model().objects.create_user(
+            username='image-pricing-admin',
+            password='test-password',
+            is_superuser=True,
+            is_staff=True,
+            must_change_password=False,
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=actor)
+
+        food = Food.objects.create(
+            name='Image test food',
+            price=100000,
+            container_price=10000,
+        )
+
+        side = Side.objects.create(
+            name='Image test side',
+            price=15000,
+        )
+
+        drink = Drink.objects.create(
+            name='Image test drink',
+            price=8000,
+        )
+
+        periods = []
+
+        for month, increase in ((9, 0), (10, 30000)):
+            period = MonthlyPricingService.create_period(
+                year=1405,
+                month=month,
+                actor=actor,
+            )
+
+            MonthlyPricingService.set_prices(
+                period_id=period.pk,
+                actor=actor,
+                foods=[
+                    {
+                        'food_id': food.pk,
+                        'price': 180000 + increase,
+                        'container_price': 20000,
+                    }
+                ],
+                sides=[
+                    {
+                        'side_id': side.pk,
+                        'price': 25000 + increase,
+                    }
+                ],
+                drinks=[
+                    {
+                        'drink_id': drink.pk,
+                        'price': 12000 + increase,
+                    }
+                ],
+            )
+
+            if month == 9:
+                MonthlyPricingService.lock_period(
+                    period_id=period.pk,
+                    actor=actor,
+                )
+
+            period.refresh_from_db()
+            periods.append(period)
+
+        before = {period.pk: MonthlyPricingService.snapshot(period) for period in periods}
+
+        audit_count = PricingAuditLog.objects.count()
+
+        for route, item in (
+            ('food-detail', food),
+            ('side-detail', side),
+            ('drink-detail', drink),
+        ):
+            with self.subTest(route=route):
+                original_name = item.name
+                original_price = item.price
+                original_image = item.image.name
+
+                original_container = getattr(
+                    item,
+                    'container_price',
+                    None,
+                )
+
+                response = client.patch(
+                    reverse(route, args=[item.pk]),
+                    {'image': make_image()},
+                    format='multipart',
+                )
+
+                self.assertEqual(
+                    response.status_code,
+                    200,
+                    response.data,
+                )
+
+                item.refresh_from_db()
+
+                self.assertEqual(item.name, original_name)
+                self.assertEqual(item.price, original_price)
+
+                self.assertEqual(
+                    getattr(item, 'container_price', None),
+                    original_container,
+                )
+
+                self.assertNotEqual(item.image.name, original_image)
+                self.assertTrue(item.image.name.endswith('.webp'))
+                self.assertTrue(item.image.storage.exists(item.image.name))
+
+                with item.image.open('rb') as file, Image.open(file) as image:
+                    self.assertEqual(image.format, 'WEBP')
+
+                for period in periods:
+                    period.refresh_from_db()
+
+                    self.assertEqual(
+                        MonthlyPricingService.snapshot(period),
+                        before[period.pk],
+                    )
+
+                    self.assertEqual(
+                        period.is_locked,
+                        period.jalali_month == 9,
+                    )
+
+                self.assertEqual(
+                    PricingAuditLog.objects.count(),
+                    audit_count,
+                )
+
+    def test_image_only_patch_requires_catalog_change_permission(self):
+        from rest_framework.test import APIClient
+
+        from django.contrib.auth import get_user_model
+        from django.contrib.auth.models import Permission
+        from django.urls import reverse
+
+        actor = get_user_model().objects.create_user(
+            username='pricing-only-image-user',
+            password='test-password',
+            must_change_password=False,
+        )
+
+        actor.user_permissions.add(
+            Permission.objects.get(
+                content_type__app_label='food',
+                codename='manage_monthly_pricing',
+            ),
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=actor)
+
+        food = Food.objects.create(
+            name='Protected food',
+            price=100000,
+            container_price=10000,
+        )
+
+        original_image = food.image.name
+
+        response = client.patch(
+            reverse('food-detail', args=[food.pk]),
+            {'image': make_image()},
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 403)
+
+        food.refresh_from_db()
+
+        self.assertEqual(food.image.name, original_image)
+        self.assertEqual(food.price, 100000)
+        self.assertEqual(food.container_price, 10000)
+
+    def test_invalid_image_patch_preserves_existing_product(self):
+        from rest_framework.test import APIClient
+
+        from django.contrib.auth import get_user_model
+        from django.urls import reverse
+
+        actor = get_user_model().objects.create_user(
+            username='invalid-image-admin',
+            password='test-password',
+            is_superuser=True,
+            is_staff=True,
+            must_change_password=False,
+        )
+
+        client = APIClient()
+        client.force_authenticate(user=actor)
+
+        serializer = FoodSerializer(
+            data={
+                'name': 'Protected image',
+                'price': 100000,
+                'container_price': 10000,
+                'image': make_image(),
+            }
+        )
+
+        self.assertTrue(serializer.is_valid(), serializer.errors)
+
+        food = serializer.save()
+        original_image = food.image.name
+
+        response = client.patch(
+            reverse('food-detail', args=[food.pk]),
+            {
+                'image': SimpleUploadedFile(
+                    'invalid.png',
+                    b'invalid image content',
+                    content_type='image/png',
+                ),
+            },
+            format='multipart',
+        )
+
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('image', response.data)
+
+        food.refresh_from_db()
+
+        self.assertEqual(food.image.name, original_image)
+        self.assertEqual(food.price, 100000)
+        self.assertEqual(food.container_price, 10000)
+        self.assertTrue(food.image.storage.exists(original_image))

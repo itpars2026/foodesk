@@ -26,6 +26,7 @@ const menu: WeeklyMenu = {
   date: '2026-12-07',
   food_name: 'غذای آزمایشی',
   food_price: 100000,
+  pricing_status: 'ready',
   food_image: null,
   food_image_data: {
     url: '/static/images/defaults/default-food.webp',
@@ -129,5 +130,45 @@ describe('Reservation price validation', () => {
         [menu],
       ),
     ).toBe(false)
+  })
+})
+
+
+describe('Authoritative monthly price comparison', () => {
+  it('accepts unchanged zero prices', () => {
+    expect(selectedCatalogPricesMatch(
+      [{ ...product, price: 0 }],
+      [{ ...product, price: 0 }],
+      { 1: 1 },
+    )).toBe(true)
+  })
+
+  it.each([-1, 1.5, NaN, Infinity])(
+    'rejects equal but invalid prices %s',
+    (price) => {
+      expect(selectedCatalogPricesMatch(
+        [{ ...product, price }],
+        [{ ...product, price }],
+        { 1: 1 },
+      )).toBe(false)
+    },
+  )
+
+  it('rejects a missing meal price', () => {
+    expect(selectedMenuPricesMatch(
+      [menu],
+      [{ ...menu, food_price: null }],
+    )).toBe(false)
+  })
+
+  it.each([
+    'period_missing',
+    'period_unlocked',
+    'price_missing',
+  ] as const)('rejects changed pricing status %s', (pricing_status) => {
+    expect(selectedMenuPricesMatch(
+      [menu],
+      [{ ...menu, pricing_status }],
+    )).toBe(false)
   })
 })

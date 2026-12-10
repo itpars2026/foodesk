@@ -39,6 +39,12 @@ test -d "$STAGING"
 test -f "$STAGING/compose.yaml"
 test -f "$STAGING/.env"
 
+if [[ -e "$STAGING/backups/.migration-in-progress" ]]; then
+  echo "ERROR: Previous staging migration requires recovery review"
+  echo "STAGING_RECOVERY_REQUIRED=YES"
+  exit 1
+fi
+
 cd "$STAGING"
 
 echo "=== VERIFY COMPOSE PROJECT ==="

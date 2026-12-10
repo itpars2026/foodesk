@@ -58,3 +58,38 @@ describe('Reservation query policies', () => {
     expect(options.staleTime).toBe(300000)
   })
 })
+
+
+describe('Monthly pricing query isolation', () => {
+  it('separates months within the same year', () => {
+    expect(
+      reservationQueries.monthlyPricing(1405, 9).queryKey,
+    ).not.toEqual(
+      reservationQueries.monthlyPricing(1405, 10).queryKey,
+    )
+  })
+
+  it('separates identical months in different years', () => {
+    expect(
+      reservationQueries.monthlyPricing(1405, 9).queryKey,
+    ).not.toEqual(
+      reservationQueries.monthlyPricing(1406, 9).queryKey,
+    )
+  })
+
+  it('uses the private monthly pricing namespace', () => {
+    expect(
+      reservationQueries.monthlyPricing(1405, 9).queryKey,
+    ).toEqual([
+      ...queryKeys.reservations.monthlyPricingRoot,
+      1405,
+      9,
+    ])
+  })
+
+  it('keeps authoritative monthly prices stale', () => {
+    expect(
+      reservationQueries.monthlyPricing(1405, 9).staleTime,
+    ).toBe(0)
+  })
+})

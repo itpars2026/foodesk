@@ -11,7 +11,12 @@ import { addDays, dateToIso } from '@/utils/date'
 import { getApiMessage } from '@/utils/errors'
 
 import { useCatalogMutations } from '@/features/catalog/mutations'
-import type { CatalogKind, CatalogOptionKind } from '@/features/catalog/types'
+import type {
+  CatalogKind,
+  CatalogOptionKind,
+  MenuCategoryInput,
+  MenuCategoryUpdateInput,
+} from '@/features/catalog/types'
 
 import { useCatalog } from './useCatalog'
 import { useCatalogMutationLock } from './useCatalogMutationLock'
@@ -93,7 +98,15 @@ export function useCatalogCreation(user: User) {
   const canAddMenu = hasPermission(user, 'food.add_menu')
   const canAddSide = hasPermission(user, 'food.add_side')
   const canAddDrink = hasPermission(user, 'food.add_drink')
-  const canAddAny = canAddFood || canAddMenu || canAddSide || canAddDrink
+  const canAddCategory = hasPermission(user, 'food.add_menucategory')
+  const canEditCategory = hasPermission(user, 'food.change_menucategory')
+
+  const canAddAny =
+    canAddFood ||
+    canAddCategory ||
+    canAddMenu ||
+    canAddSide ||
+    canAddDrink
 
   const selectedKind: CatalogOptionKind =
     (kind === 'sides' && canAddSide) ||
@@ -203,6 +216,83 @@ export function useCatalogCreation(user: User) {
       if (canUpdateUI()) {
         setError(getApiMessage(saveError))
       }
+    } finally {
+      mutationLock.release()
+    }
+  }
+
+  function checkCategoryRefresh() {
+    const failed = queryClient.getQueryCache()
+      .findAll({
+        queryKey: queryKeys.catalog.categories,
+        type: 'active',
+      })
+      .some(query => query.state.status === 'error')
+
+    if (failed) {
+      setError(
+        'دسته‌بندی ذخیره شد، اما تازه‌سازی فهرست ناموفق بود.',
+      )
+    }
+  }
+
+  async function createCategory(
+    input: MenuCategoryInput,
+  ): Promise<boolean> {
+    if (!canAddCategory || !beginSubmission()) return false
+
+    setError('')
+    setNotice('')
+    setEditNotice('')
+
+    try {
+      const created = await mutations.createCategory.mutateAsync(input)
+
+      if (!canUpdateUI()) return false
+
+      if (created.is_active) {
+        setMenuCategory(String(created.id))
+      }
+
+      setNotice('دسته‌بندی جدید اضافه شد.')
+      checkCategoryRefresh()
+
+      return true
+    } catch (saveError) {
+      if (canUpdateUI()) {
+        setError(getApiMessage(saveError))
+      }
+
+      return false
+    } finally {
+      mutationLock.release()
+    }
+  }
+
+  async function updateCategory(
+    input: MenuCategoryUpdateInput,
+  ): Promise<boolean> {
+    if (!canEditCategory || !beginSubmission()) return false
+
+    setError('')
+    setNotice('')
+    setEditNotice('')
+
+    try {
+      await mutations.updateCategory.mutateAsync(input)
+
+      if (!canUpdateUI()) return false
+
+      setNotice('دسته‌بندی ویرایش شد.')
+      checkCategoryRefresh()
+
+      return true
+    } catch (saveError) {
+      if (canUpdateUI()) {
+        setError(getApiMessage(saveError))
+      }
+
+      return false
     } finally {
       mutationLock.release()
     }
@@ -319,6 +409,8 @@ export function useCatalogCreation(user: User) {
     canAddSide,
     canAddDrink,
     canAddAny,
+    canAddCategory,
+    canEditCategory,
     itemName,
     setItemName,
     itemPrice,
@@ -330,6 +422,8 @@ export function useCatalogCreation(user: User) {
     createFood,
     createCatalogItem,
     createMenu,
+    createCategory,
+    updateCategory,
     handleInventoryChanged,
   }
 }

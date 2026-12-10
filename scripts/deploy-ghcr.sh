@@ -752,6 +752,17 @@ docker compose run \
   backend manage.py migrate --check
 
 
+echo "=== VERIFY PRODUCTION FINANCIAL INTEGRITY ==="
+
+docker compose run \
+  --rm --no-deps --pull never \
+  --entrypoint python \
+  backend manage.py verify_financial_integrity \
+  --expected-database food_reservation \
+  --require-runtime-role
+
+echo "PRODUCTION_FINANCIAL_GATE=SUCCESS"
+
 echo "=== DEPLOY APPLICATION ==="
 DEPLOY_STARTED=1
 

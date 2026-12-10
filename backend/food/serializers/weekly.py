@@ -5,6 +5,7 @@ from django.conf import settings
 from food.models import Menu, MenuStatus
 from food.serializers.menus import MenuCategorySerializer
 from food.serializers.reservations import ReservationSerializer
+from food.validators import MAX_PRICE, MAX_PRICING_YEAR
 
 
 class WeeklyMenuSerializer(serializers.ModelSerializer):
@@ -21,7 +22,18 @@ class WeeklyMenuSerializer(serializers.ModelSerializer):
     food_image = serializers.ImageField(source='food.image', read_only=True)
     food_image_data = serializers.SerializerMethodField()
     food_price = serializers.IntegerField(
-        source='food.total_price',
+        source='monthly_food_price',
+        read_only=True,
+        allow_null=True,
+    )
+
+    pricing_status = serializers.ChoiceField(
+        choices=(
+            'ready',
+            'period_missing',
+            'period_unlocked',
+            'price_missing',
+        ),
         read_only=True,
     )
 
@@ -37,6 +49,7 @@ class WeeklyMenuSerializer(serializers.ModelSerializer):
             'food_image',
             'food_image_data',
             'food_price',
+            'pricing_status',
             'reservation',
             'can_reserve',
             'status',
@@ -70,6 +83,45 @@ class WeeklyMenuSerializer(serializers.ModelSerializer):
     def get_can_reserve(self, menu):
         from food.services import is_reservation_window_open
 
-        return menu.effective_status == MenuStatus.AVAILABLE and is_reservation_window_open(
-            menu, settings.RESERVATION_CUTOFF_HOUR
+        return (
+            menu.pricing_status == 'ready'
+            and menu.effective_status == MenuStatus.AVAILABLE
+            and is_reservation_window_open(menu, settings.RESERVATION_CUTOFF_HOUR)
         )
+
+
+class MonthlyReservationPricingQuerySerializer(serializers.Serializer):
+    year = serializers.IntegerField(
+        min_value=1,
+        max_value=MAX_PRICING_YEAR,
+    )
+
+    month = serializers.IntegerField(
+        min_value=1,
+        max_value=12,
+    )
+
+
+class MonthlyCatalogPriceSerializer(serializers.Serializer):
+    id = serializers.IntegerField(min_value=1)
+
+    price = serializers.IntegerField(
+        min_value=0,
+        max_value=MAX_PRICE,
+    )
+
+
+class MonthlyReservationPricingSerializer(serializers.Serializer):
+    jalali_year = serializers.IntegerField()
+    jalali_month = serializers.IntegerField()
+
+    pricing_status = serializers.ChoiceField(
+        choices=(
+            'ready',
+            'period_missing',
+            'period_unlocked',
+        ),
+    )
+
+    sides = MonthlyCatalogPriceSerializer(many=True)
+    drinks = MonthlyCatalogPriceSerializer(many=True)

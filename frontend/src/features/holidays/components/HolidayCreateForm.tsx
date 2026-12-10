@@ -83,7 +83,7 @@ export default function HolidayCreateForm(
             type="button"
             onClick={() => void handlePreview()}
             disabled={busy || exists || !date || !description.trim()}
-            className="min-h-11 rounded-lg bg-accent px-4 font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
+            className="min-h-11 w-full justify-self-center mx-auto rounded-lg bg-accent px-5 py-2 text-sm font-semibold text-[var(--accent-contrast)] disabled:cursor-not-allowed disabled:opacity-50 sm:min-h-9 sm:w-fit! sm:mx-auto"
           >
             {busy ? 'در حال بررسی...' : 'بررسی رزروهای تحت تأثیر'}
           </button>

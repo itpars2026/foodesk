@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { ReservationItem, WeeklyMenu } from '@/api/types'
 import { server } from '@tests/support/server'
+import { monthlyPricingResponse } from '@tests/support/handlers'
 import { dateToIso, getWeekStart } from '@/utils/date'
 import { renderWithQueryClient } from '@tests/support/queryClient'
 import WeekPage from '@/pages/WeekPage'
@@ -21,6 +22,7 @@ const menu: WeeklyMenu = {
   date: dateToIso(getWeekStart(new Date())),
   food_name: 'غذای آزمایشی',
   food_price: 100_000,
+  pricing_status: 'ready',
   food_image: null,
   food_image_data: {
     url: '/static/images/defaults/default-food.webp',
@@ -80,6 +82,20 @@ const drinks = [
 
 function mockCatalog(weeklyMenu: WeeklyMenu) {
   server.use(
+    http.get(
+      '*/api/v1/reservations/monthly-pricing',
+      ({ request }) => monthlyPricingResponse(
+        request,
+        [
+          { id: 11, price: 20000 },
+          { id: 12, price: 15000 },
+        ],
+        [
+          { id: 21, price: 10000 },
+          { id: 22, price: 25000 },
+        ],
+      ),
+    ),
     http.get('*/api/v1/reservations/weekly', () =>
       HttpResponse.json([weeklyMenu]),
     ),

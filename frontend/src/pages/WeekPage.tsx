@@ -20,6 +20,10 @@ import type {
   WeeklyHoliday,
 } from '@/features/reservations/queries'
 import { formatMoney, formatNumber } from '@/utils/format'
+import {
+  isValidPrice,
+  menuPricingMessage,
+} from '@/features/reservations/selection'
 
 
 
@@ -37,6 +41,7 @@ export default function WeekPage() {
     categories,
     sides,
     drinks,
+    monthlyPricing,
     loading,
     error,
     refreshAll: load,
@@ -164,6 +169,7 @@ export default function WeekPage() {
           dayMenus={menus.filter((item) => item.date === editor.date)}
           sides={sides}
           drinks={drinks}
+          monthlyPricing={monthlyPricing}
           weekStart={startIso}
           onPriceChanged={load}
           onClose={() => setEditor(null)}
@@ -183,6 +189,10 @@ function DayRow({ date, index, menu, holiday, onEdit }: {
   const today = dateToIso(new Date()) === date
   const reservation = menu?.reservation ?? null
   const activeReservation = reservation?.status === 'res'
+  const pricingMessage = menu ? menuPricingMessage(menu) : ''
+  const canReserve = Boolean(
+    menu?.can_reserve && !pricingMessage,
+  )
   const isHoliday = holiday !== null || menu?.is_holiday === true
 
   return (
@@ -209,7 +219,9 @@ function DayRow({ date, index, menu, holiday, onEdit }: {
                 {menu.food_name}
               </strong>
               <span className="text-xs text-muted">
-                {formatMoney(menu.food_price)}
+                {isValidPrice(menu.food_price) && !pricingMessage
+                  ? formatMoney(menu.food_price)
+                  : pricingMessage}
               </span>
             </div>
           </div>
@@ -244,8 +256,8 @@ function DayRow({ date, index, menu, holiday, onEdit }: {
           <span className="h-2 w-2 rounded-full bg-[#92999d]" />
           <span>لغو شده</span>
         </> : menu ? <>
-          <span className={`h-2 w-2 rounded-full ${menu.can_reserve ? 'bg-coral' : 'bg-muted'}`} />
-          <span>{menu.can_reserve ? 'رزرو نشده' : 'مهلت گذشته'}</span>
+          <span className={`h-2 w-2 rounded-full ${canReserve ? 'bg-coral' : 'bg-muted'}`} />
+          <span>{pricingMessage || (canReserve ? 'رزرو نشده' : 'مهلت گذشته')}</span>
         </> : <span className="text-muted">—</span>}
       </div>
       <div className="day-action flex justify-start max-[680px]:col-start-2 max-[680px]:row-start-2 max-[680px]:self-center">
@@ -255,9 +267,9 @@ function DayRow({ date, index, menu, holiday, onEdit }: {
           ? menu.can_reserve
             ? <button className={buttonClass('secondary', '', 'day')} onClick={onEdit} type="button">ویرایش / لغو</button>
             : <button className={buttonClass('disabled', '', 'day')} disabled type="button">مهلت تمام شده</button>
-          : menu.can_reserve
+          : canReserve
             ? <button className={buttonClass('primary', '', 'day')} onClick={onEdit} type="button"><Plus size={16} /> {reservation?.status === 'can' ? 'رزرو مجدد' : 'انتخاب غذا'}</button>
-            : <button className={buttonClass('disabled', '', 'day')} disabled type="button">مهلت تمام شده</button>)}
+            : <button className={buttonClass('disabled', '', 'day')} disabled type="button">{pricingMessage || 'مهلت تمام شده'}</button>)}
       </div>
     </article>
   )

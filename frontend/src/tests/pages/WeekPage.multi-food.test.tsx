@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 
 import type { WeeklyMenu } from '@/api/types'
 import { server } from '@tests/support/server'
+import { monthlyPricingResponse } from '@tests/support/handlers'
 import { dateToIso, getWeekStart } from '@/utils/date'
 import { renderWithQueryClient } from '@tests/support/queryClient'
 import WeekPage from '@/pages/WeekPage'
@@ -26,6 +27,7 @@ function makeMenu(index: number): WeeklyMenu {
     date,
     food_name: `غذای آزمایشی ${index + 1}`,
     food_price: 100_000 + index * 50_000,
+    pricing_status: 'ready',
     food_image: null,
     food_image_data: {
       url: '/static/images/defaults/default-food.webp',
@@ -40,6 +42,14 @@ function makeMenu(index: number): WeeklyMenu {
 
 function setup(weeklyMenus: WeeklyMenu[], onPost: (body: unknown) => void) {
   server.use(
+    http.get(
+      '*/api/v1/reservations/monthly-pricing',
+      ({ request }) => monthlyPricingResponse(
+        request,
+        [{ id: 11, price: 20000 }],
+        [{ id: 21, price: 10000 }],
+      ),
+    ),
     http.get('*/api/v1/reservations/weekly', () =>
       HttpResponse.json(weeklyMenus),
     ),
@@ -253,19 +263,17 @@ describe('WeekPage multiple main food reservations', () => {
       '101',
     )
 
-    let freshSideRequests = 0
+    let freshMonthlyRequests = 0
 
     server.use(
-      http.get('*/api/v1/sides', () => {
-        freshSideRequests += 1
+      http.get('*/api/v1/reservations/monthly-pricing', ({ request }) => {
+        freshMonthlyRequests += 1
 
-        return HttpResponse.json([
-          {
-            id: 11,
-            name: 'سالاد',
-            price: 25000,
-          },
-        ])
+        return monthlyPricingResponse(
+          request,
+          [{ id: 11, price: 25000 }],
+          [{ id: 21, price: 10000 }],
+        )
       }),
     )
 
@@ -281,7 +289,7 @@ describe('WeekPage multiple main food reservations', () => {
       ),
     ).toBeInTheDocument()
 
-    expect(freshSideRequests).toBeGreaterThan(0)
+    expect(freshMonthlyRequests).toBeGreaterThan(0)
     expect(postCount).toBe(0)
 
     await waitFor(() => {

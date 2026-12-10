@@ -3,6 +3,8 @@ import type {
   WeeklyMenu,
 } from '@/api/types'
 
+import { isValidPrice } from './selection'
+
 import type {
   CreateReservationPayload,
 } from './mutations'
@@ -112,6 +114,26 @@ export function buildReservationBatch(
   }
 }
 
+function checkedPrice(value: unknown): number {
+  if (!isValidPrice(value)) {
+    throw new Error('مبلغ قیمت‌گذاری معتبر نیست.')
+  }
+
+  return value
+}
+
+function checkedAdd(left: number, right: number): number {
+  return checkedPrice(left + right)
+}
+
+function checkedMultiply(price: unknown, quantity: number): number {
+  validateQuantity(quantity)
+
+  return checkedPrice(
+    checkedPrice(price) * quantity,
+  )
+}
+
 function catalogTotal(
   items: CatalogItem[],
   quantities: Quantities,
@@ -126,7 +148,10 @@ function catalogTotal(
         throw new Error('قلم انتخاب‌شده در دسترس نیست.')
       }
 
-      return sum + item.price * entry.quantity
+      return checkedAdd(
+        sum,
+        checkedMultiply(item.price, entry.quantity),
+      )
     }, 0)
 }
 
@@ -157,17 +182,32 @@ export function calculateOrderTotal(
 
     validateQuantity(draft.foodQuantity)
 
-    foodSubtotal +=
-      menu.food_price * draft.foodQuantity
+    if (menu.pricing_status !== 'ready') {
+      throw new Error('قیمت غذا هنوز نهایی نشده است.')
+    }
 
-    sideSubtotal += catalogTotal(
-      sides,
-      draft.sideQuantities,
+    foodSubtotal = checkedAdd(
+      foodSubtotal,
+      checkedMultiply(
+        menu.food_price,
+        draft.foodQuantity,
+      ),
     )
 
-    drinkSubtotal += catalogTotal(
-      drinks,
-      draft.drinkQuantities,
+    sideSubtotal = checkedAdd(
+      sideSubtotal,
+      catalogTotal(
+        sides,
+        draft.sideQuantities,
+      ),
+    )
+
+    drinkSubtotal = checkedAdd(
+      drinkSubtotal,
+      catalogTotal(
+        drinks,
+        draft.drinkQuantities,
+      ),
     )
   }
 
@@ -175,6 +215,9 @@ export function calculateOrderTotal(
     foodSubtotal,
     sideSubtotal,
     drinkSubtotal,
-    total: foodSubtotal + sideSubtotal + drinkSubtotal,
+    total: checkedAdd(
+      checkedAdd(foodSubtotal, sideSubtotal),
+      drinkSubtotal,
+    ),
   }
 }

@@ -15,6 +15,7 @@ from food.views import (
     FoodViewSet,
     MenuCategoryViewSet,
     MenuViewSet,
+    MonthlyPricingViewSet,
     ReservationViewSet,
     SideViewSet,
 )
@@ -34,5 +35,7 @@ router.register('menu-categories', MenuCategoryViewSet, basename='menu-category'
 router.register('menus', MenuViewSet, basename='menu')
 router.register('reservations', ReservationViewSet, basename='reservation')
 router.register('reports/daily', DailyReportViewSet, basename='daily-report')
+
+router.register('monthly-pricing', MonthlyPricingViewSet, basename='monthly-pricing')
 
 urlpatterns = router.urls
