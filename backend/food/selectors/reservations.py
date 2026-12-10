@@ -3,7 +3,7 @@ from food.models import Reservation
 
 def user_reservations(user):
     return (
-        Reservation.objects.filter(user=user)
+        Reservation.objects.for_user(user)
         .select_related('menu__food', 'menu__category', 'user')
         .prefetch_related(
             'items__side',

@@ -89,10 +89,10 @@ def publish_system_notification(
                 datetime_modified=now,
             )
 
-    users = CustomUser.objects.filter(is_active=True)
+    users = CustomUser.objects.active()
 
     if not send_to_all:
-        users = users.filter(groups__name__in=group_names).distinct()
+        users = users.in_groups(group_names)
 
     create_recipients(notification, users)
 

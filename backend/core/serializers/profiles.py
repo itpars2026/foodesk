@@ -12,11 +12,11 @@ class ProfileSerializer(serializers.ModelSerializer):
     department_number = serializers.CharField(source='department.number', read_only=True, allow_null=True)
 
     building = serializers.PrimaryKeyRelatedField(
-        queryset=Building.objects.filter(is_active=True),
+        queryset=Building.objects.active(),
         required=False,
     )
     department = serializers.PrimaryKeyRelatedField(
-        queryset=Department.objects.filter(is_active=True),
+        queryset=Department.objects.active(),
         required=False,
     )
 

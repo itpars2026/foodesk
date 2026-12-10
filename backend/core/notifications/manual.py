@@ -26,7 +26,7 @@ def publish_manual_notification(notification_id: int) -> int:
         has_target_roles=notification.target_roles.exists(),
     )
 
-    users = CustomUser.objects.filter(is_active=True)
+    users = CustomUser.objects.active()
 
     if not notification.send_to_all:
         group_ids = notification.target_roles.values_list('group_id', flat=True)

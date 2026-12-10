@@ -24,10 +24,7 @@ def current_month_wallet(queryset):
 
     current_items = Prefetch(
         'items',
-        queryset=ReservationItem.objects.filter(
-            is_current=True,
-            is_cancelled=False,
-        ).prefetch_related(
+        queryset=ReservationItem.objects.active().prefetch_related(
             'side_items',
             'drink_items',
         ),

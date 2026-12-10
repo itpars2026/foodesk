@@ -34,9 +34,7 @@ def history_subsidy_statuses(reservations, profile):
     preferences = {
         (year, month): enabled
         for year, month, enabled in (
-            MonthlySubsidyPreference.objects.filter(
-                profile=profile,
-            ).values_list(
+            MonthlySubsidyPreference.objects.for_profile(profile).values_list(
                 'jalali_year',
                 'jalali_month',
                 'receive_subsidy',

@@ -47,7 +47,7 @@ class ReservationInputSerializer(serializers.Serializer):
     drink = serializers.PrimaryKeyRelatedField(queryset=Drink.objects.all(), required=False, allow_null=True)
     drink_quantity = serializers.IntegerField(min_value=1, max_value=32767, required=False, default=1)
 
-    building = serializers.PrimaryKeyRelatedField(queryset=Building.objects.filter(is_active=True))
+    building = serializers.PrimaryKeyRelatedField(queryset=Building.objects.active())
 
     def to_internal_value(self, data):
         attrs = super().to_internal_value(data)
@@ -69,7 +69,7 @@ class ReservationRevisionInputSerializer(serializers.Serializer):
     sides = ReservationSideInputSerializer(many=True, required=False)
     drinks = ReservationDrinkInputSerializer(many=True, required=False)
     building = serializers.PrimaryKeyRelatedField(
-        queryset=Building.objects.filter(is_active=True),
+        queryset=Building.objects.active(),
         required=False,
     )
     food_quantity = serializers.IntegerField(min_value=1, max_value=32767, required=False)

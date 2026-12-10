@@ -30,9 +30,7 @@ def pricing_periods():
 
 def pricing_period_details():
     foods = (
-        FoodPrice.objects.filter(
-            period_id=OuterRef('pk'),
-        )
+        FoodPrice.objects.for_period_id(OuterRef('pk'))
         .order_by('food_id')
         .values(
             data=JSONObject(
@@ -45,9 +43,7 @@ def pricing_period_details():
     )
 
     sides = (
-        SidePrice.objects.filter(
-            period_id=OuterRef('pk'),
-        )
+        SidePrice.objects.for_period_id(OuterRef('pk'))
         .order_by('side_id')
         .values(
             data=JSONObject(
@@ -58,9 +54,7 @@ def pricing_period_details():
     )
 
     drinks = (
-        DrinkPrice.objects.filter(
-            period_id=OuterRef('pk'),
-        )
+        DrinkPrice.objects.for_period_id(OuterRef('pk'))
         .order_by('drink_id')
         .values(
             data=JSONObject(

@@ -47,7 +47,8 @@ def can_change_subsidy(year: int, month: int, *, now=None, cutoff_hour=10):
 def effective_subsidy(profile, year: int, month: int):
     """Missing preference means subsidy is enabled; no default rows are created."""
     value = (
-        MonthlySubsidyPreference.objects.filter(profile=profile, jalali_year=year, jalali_month=month)
+        MonthlySubsidyPreference.objects.for_profile(profile)
+        .for_month(year, month)
         .values_list('receive_subsidy', flat=True)
         .first()
     )

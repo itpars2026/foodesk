@@ -4,9 +4,18 @@ from django.db.models import Q
 
 from typing import ClassVar
 
+from common.querysets import ActiveQuerySet
 from core.base_models import TimeStampedModel
 
 from .mixins import CatalogImageMixin
+from .querysets import (
+    HolidayQuerySet,
+    MenuQuerySet,
+    MonthlyPriceQuerySet,
+    PricingPeriodQuerySet,
+    ReservationItemQuerySet,
+    ReservationQuerySet,
+)
 
 
 class Food(CatalogImageMixin, TimeStampedModel):
@@ -69,6 +78,8 @@ class MenuStatus(models.TextChoices):
 
 
 class MenuCategory(TimeStampedModel):
+    objects = ActiveQuerySet.as_manager()
+
     name = models.CharField(max_length=100)
     slug = models.SlugField(max_length=100, unique=True)
     sort_order = models.PositiveIntegerField(default=0)
@@ -83,6 +94,8 @@ class MenuCategory(TimeStampedModel):
 
 
 class Menu(TimeStampedModel):
+    objects = MenuQuerySet.as_manager()
+
     category = models.ForeignKey(MenuCategory, on_delete=models.PROTECT, related_name='menus')
     date = models.DateField()
     food = models.ForeignKey(Food, on_delete=models.PROTECT, related_name='menus')
@@ -121,6 +134,8 @@ class Menu(TimeStampedModel):
 
 
 class Reservation(TimeStampedModel):
+    objects = ReservationQuerySet.as_manager()
+
     class Status(models.TextChoices):
         RESERVED = 'res', 'Reserved'
         CANCELLED = 'can', 'Cancelled'
@@ -139,18 +154,20 @@ class Reservation(TimeStampedModel):
     def total_price(self) -> int:
         if self.status == self.Status.CANCELLED:
             return 0
-        current_item = self.items.filter(is_current=True, is_cancelled=False).first()
+        current_item = self.items.active().first()
         return current_item.total_price if current_item else 0
 
     @property
     def current_item(self):
-        return self.items.filter(is_current=True).first()
+        return self.items.current().first()
 
     def __str__(self) -> str:
         return f'{self.user} - {self.menu.date}'
 
 
 class ReservationItem(TimeStampedModel):
+    objects = ReservationItemQuerySet.as_manager()
+
     reservation = models.ForeignKey(Reservation, on_delete=models.PROTECT, related_name='items')
     building = models.ForeignKey(
         'core.Building',
@@ -266,6 +283,8 @@ class ReservationDrinkItem(TimeStampedModel):
 
 
 class Holiday(TimeStampedModel):
+    objects = HolidayQuerySet.as_manager()
+
     date = models.DateField()
     description = models.CharField(max_length=255)
 
@@ -367,6 +386,8 @@ class Holiday(TimeStampedModel):
 class PricingPeriod(TimeStampedModel):
     """Independent pricing period for a Jalali service month."""
 
+    objects = PricingPeriodQuerySet.as_manager()
+
     jalali_year = models.PositiveSmallIntegerField()
     jalali_month = models.PositiveSmallIntegerField()
 
@@ -457,6 +478,8 @@ class PricingPeriod(TimeStampedModel):
 class FoodPrice(TimeStampedModel):
     """Monthly food and container unit prices in Toman."""
 
+    objects = MonthlyPriceQuerySet.as_manager()
+
     period = models.ForeignKey(
         PricingPeriod,
         on_delete=models.PROTECT,
@@ -493,6 +516,8 @@ class FoodPrice(TimeStampedModel):
 class SidePrice(TimeStampedModel):
     """Monthly side unit price in Toman."""
 
+    objects = MonthlyPriceQuerySet.as_manager()
+
     period = models.ForeignKey(
         PricingPeriod,
         on_delete=models.PROTECT,
@@ -521,6 +546,8 @@ class SidePrice(TimeStampedModel):
 
 class DrinkPrice(TimeStampedModel):
     """Monthly drink unit price in Toman."""
+
+    objects = MonthlyPriceQuerySet.as_manager()
 
     period = models.ForeignKey(
         PricingPeriod,

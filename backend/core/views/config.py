@@ -31,7 +31,7 @@ class ConfigViewSet(viewsets.ViewSet):
         )
     )
     def list(self, request):
-        config = SiteSettings.objects.filter(pk=1).first()
+        config = SiteSettings.objects.get_config()
 
         if config is None:
             return Response(

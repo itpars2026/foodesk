@@ -80,10 +80,10 @@ def create_manual_notification(user, payload):
             ]
         )
 
-    users = CustomUser.objects.filter(is_active=True)
+    users = CustomUser.objects.active()
 
     if not data['send_to_all']:
-        users = users.filter(groups__name__in=selected_roles).distinct()
+        users = users.in_groups(selected_roles)
 
     recipient_count = create_initial_recipients(notification, users)
 
