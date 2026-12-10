@@ -21,8 +21,8 @@ from food.models import (
     ReservationSideItem,
     Side,
 )
+from food.selectors.wallet import current_month_wallet
 from food.tests import prepare_monthly_prices
-from food.wallet import current_month_wallet
 
 
 def gregorian(year, month, day):

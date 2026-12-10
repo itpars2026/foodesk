@@ -4,7 +4,7 @@ from datetime import timedelta
 
 import jdatetime
 
-from core.subsidy import can_change_subsidy, jalali_month_bounds, subsidy_deadline
+from core.services.subsidies import can_change_subsidy, jalali_month_bounds, subsidy_deadline
 from food.models import Holiday
 
 

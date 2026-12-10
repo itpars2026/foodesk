@@ -10,8 +10,8 @@ import jdatetime
 from openpyxl import load_workbook
 
 from core.models import CustomUser, MonthlySubsidyPreference, Profile
-from core.subsidy import subsidy_deadline
-from food.daily_excel import export_daily_excel
+from core.services.subsidies import subsidy_deadline
+from food.excel.exports.daily import export_daily_excel
 from food.models import Food, Menu, MenuCategory, Reservation, ReservationItem
 from food.tests import prepare_monthly_prices
 

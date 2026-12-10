@@ -9,7 +9,7 @@ from datetime import timedelta
 from unittest.mock import patch
 
 from core.models import MonthlySubsidyPreference, Profile
-from core.subsidy import (
+from core.services.subsidies import (
     current_and_next_jalali_month,
     effective_subsidy,
     set_monthly_subsidy,

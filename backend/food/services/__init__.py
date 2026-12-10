@@ -1,5 +1,6 @@
 """Public food service API."""
 
+from food.selectors.menus import weekly_menus
 from food.services.catalog_images import prepare_catalog_image
 from food.services.deadlines import (
     _local_now,
@@ -9,7 +10,6 @@ from food.services.deadlines import (
     validate_reservation_window,
 )
 from food.services.holidays import cancel_reservations_for_holiday, restore_reservations_for_cancelled_holiday
-from food.services.menus import weekly_menus
 from food.services.pricing import ReservationPricing
 from food.services.reservations import (
     ReservationService,

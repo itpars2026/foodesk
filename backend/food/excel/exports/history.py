@@ -314,7 +314,7 @@ def _get_subsidy_statuses(reservations):
 
     if settings.MONTHLY_SUBSIDY_ENABLED:
         from core.models import Profile
-        from food.history_subsidy import history_subsidy_statuses
+        from food.selectors.history import history_subsidy_statuses
 
         profile = Profile.objects.filter(user=reservations[0].user).first()
 
