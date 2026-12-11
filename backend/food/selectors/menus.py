@@ -1,6 +1,7 @@
 from datetime import timedelta
 
-from food.models import Menu
+from food.models import Menu, Reservation
+from food.selectors.reservations import history_revision_queryset
 
 
 def weekly_menus(user, start_date):
@@ -9,6 +10,7 @@ def weekly_menus(user, start_date):
         CharField,
         Exists,
         OuterRef,
+        Prefetch,
         Subquery,
         Value,
         When,
@@ -23,22 +25,19 @@ def weekly_menus(user, start_date):
         is_active=True,
     )
 
-    pricing_periods = PricingPeriod.objects.filter(
-        gregorian_start__lte=OuterRef('date'),
-        gregorian_end_exclusive__gt=OuterRef('date'),
+    pricing_periods = PricingPeriod.objects.covering_date(OuterRef('date'))
+
+    locked_periods = pricing_periods.locked()
+
+    monthly_food_prices = (
+        FoodPrice.objects.covering_date(OuterRef('date'))
+        .in_locked_period()
+        .filter(food_id=OuterRef('food_id'))
+        .order_by()
     )
 
-    locked_periods = pricing_periods.filter(is_locked=True)
-
-    monthly_food_prices = FoodPrice.objects.filter(
-        period__gregorian_start__lte=OuterRef('date'),
-        period__gregorian_end_exclusive__gt=OuterRef('date'),
-        period__is_locked=True,
-        food_id=OuterRef('food_id'),
-    ).order_by()
-
     return (
-        Menu.objects.filter(date__range=(start_date, end_date))
+        Menu.objects.between(start_date, end_date)
         .annotate(active_holiday_description=Subquery(active_holidays.values('description')[:1]))
         .annotate(
             monthly_food_price=Subquery(
@@ -65,10 +64,79 @@ def weekly_menus(user, start_date):
         )
         .select_related('food', 'category')
         .prefetch_related(
-            'reservations__items',
+            Prefetch(
+                'reservations',
+                queryset=(
+                    Reservation.objects.for_user(user).prefetch_related(
+                        Prefetch(
+                            'items',
+                            queryset=history_revision_queryset(),
+                            to_attr='history_read_items',
+                        ),
+                    )
+                ),
+                to_attr='weekly_user_reservations',
+            ),
         )
         .order_by('date', 'category__sort_order', 'category_id')
     )
+
+
+def weekly_reservation_windows(menus, cutoff_hour):
+    """Calculate read-only booking availability using one holiday query."""
+    from django.utils import timezone
+
+    from datetime import datetime, time
+
+    from food.models import Holiday, MenuStatus
+    from food.services.deadlines import _local_now
+
+    now = _local_now()
+    today = now.date()
+
+    candidates = {
+        menu.date
+        for menu in menus
+        if (
+            menu.pricing_status == 'ready'
+            and menu.effective_status == MenuStatus.AVAILABLE
+            and menu.date > today
+            and menu.date.weekday() != 4
+        )
+    }
+
+    if not candidates:
+        return {}
+
+    holidays = set(Holiday.objects.active().between(today, max(candidates)).values_list('date', flat=True))
+
+    def working_day(day):
+        return day.weekday() != 4 and day not in holidays
+
+    result = {}
+
+    for day in candidates:
+        if not working_day(day):
+            result[day] = False
+            continue
+
+        previous = day - timedelta(days=1)
+
+        while previous >= today and not working_day(previous):
+            previous -= timedelta(days=1)
+
+        if previous < today:
+            result[day] = False
+            continue
+
+        deadline = timezone.make_aware(
+            datetime.combine(previous, time(hour=cutoff_hour)),
+            timezone.get_default_timezone(),
+        )
+
+        result[day] = now < deadline
+
+    return result
 
 
 def monthly_reservation_pricing(year: int, month: int) -> dict:
@@ -81,10 +149,8 @@ def monthly_reservation_pricing(year: int, month: int) -> dict:
     from food.models import DrinkPrice, PricingPeriod, SidePrice
 
     sides = (
-        SidePrice.objects.filter(
-            period_id=OuterRef('pk'),
-            period__is_locked=True,
-        )
+        SidePrice.objects.for_period_id(OuterRef('pk'))
+        .in_locked_period()
         .order_by('side_id')
         .values(
             data=JSONObject(
@@ -95,10 +161,8 @@ def monthly_reservation_pricing(year: int, month: int) -> dict:
     )
 
     drinks = (
-        DrinkPrice.objects.filter(
-            period_id=OuterRef('pk'),
-            period__is_locked=True,
-        )
+        DrinkPrice.objects.for_period_id(OuterRef('pk'))
+        .in_locked_period()
         .order_by('drink_id')
         .values(
             data=JSONObject(
@@ -109,10 +173,7 @@ def monthly_reservation_pricing(year: int, month: int) -> dict:
     )
 
     period = (
-        PricingPeriod.objects.filter(
-            jalali_year=year,
-            jalali_month=month,
-        )
+        PricingPeriod.objects.for_month(year, month)
         .annotate(
             monthly_sides=ArraySubquery(sides),
             monthly_drinks=ArraySubquery(drinks),

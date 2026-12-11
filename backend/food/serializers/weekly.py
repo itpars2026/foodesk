@@ -65,7 +65,10 @@ class WeeklyMenuSerializer(serializers.ModelSerializer):
         }
 
     def get_reservation(self, menu):
-        reservations = menu.reservations.all()
+        reservations = getattr(menu, 'weekly_user_reservations', None)
+        if reservations is None:
+            reservations = menu.reservations.all()
+
         reservation = next((item for item in reservations if item.user_id == self.context['request'].user.pk), None)
         return ReservationSerializer(reservation, context=self.context).data if reservation else None
 
@@ -82,6 +85,13 @@ class WeeklyMenuSerializer(serializers.ModelSerializer):
 
     def get_can_reserve(self, menu):
         from food.services import is_reservation_window_open
+
+        if 'weekly_reservation_windows' in self.context:
+            return (
+                menu.pricing_status == 'ready'
+                and menu.effective_status == MenuStatus.AVAILABLE
+                and self.context['weekly_reservation_windows'].get(menu.date, False)
+            )
 
         return (
             menu.pricing_status == 'ready'

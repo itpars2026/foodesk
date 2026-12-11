@@ -7,7 +7,7 @@ from django.contrib.staticfiles.views import serve as staticfiles_serve
 from django.urls import include, path, re_path as rp
 
 from core.permissions import IsSuperAdmin
-from core.social_meta import public_social_meta
+from core.views.social_meta import public_social_meta
 
 urlpatterns = [
     path('api/v1/public-meta', public_social_meta, name='public-social-meta'),

@@ -19,14 +19,14 @@ def admin_site_header(request) -> str:
 def admin_site_logo(request) -> str | None:
     from core.models import SiteSettings
 
-    config = SiteSettings.objects.filter(pk=1).first()
+    config = SiteSettings.objects.get_config()
     return config.logo.url if config and config.logo else None
 
 
 def admin_site_icon(request) -> str | None:
     from core.models import SiteSettings
 
-    config = SiteSettings.objects.filter(pk=1).first()
+    config = SiteSettings.objects.get_config()
     return config.favicon.url if config and config.favicon else None
 
 
@@ -35,7 +35,7 @@ def admin_site_favicon(request) -> str:
 
     from core.models import SiteSettings
 
-    config = SiteSettings.objects.filter(pk=1).first()
+    config = SiteSettings.objects.get_config()
     if config and config.favicon:
         return config.favicon.url
 

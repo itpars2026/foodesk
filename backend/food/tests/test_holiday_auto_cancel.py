@@ -680,7 +680,7 @@ class HolidayAutoCancelTests(TestCase):
 
         from openpyxl import load_workbook
 
-        from food.daily_excel import export_daily_excel
+        from food.excel.exports.daily import export_daily_excel
         from food.menu_status import effective_menu_status
         from food.models import MenuStatus
 
@@ -813,7 +813,7 @@ class HolidayAutoCancelTests(TestCase):
 
         from openpyxl import load_workbook
 
-        from food.history_excel import export_full_history
+        from food.excel.exports.history import export_full_history
 
         reservations = self.create_reservations()
 
@@ -900,7 +900,7 @@ class HolidayAutoCancelTests(TestCase):
 
         from openpyxl import load_workbook
 
-        from food.history_excel import export_full_history
+        from food.excel.exports.history import export_full_history
 
         # Two reservations on the day that will be closed.
         closed_reservations = self.create_reservations()

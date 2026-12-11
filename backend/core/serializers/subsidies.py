@@ -10,7 +10,7 @@ class MonthlySubsidyUpdateSerializer(serializers.Serializer):
 
     def create(self, validated_data):
 
-        from core.subsidy import set_monthly_subsidy
+        from core.services.subsidies import set_monthly_subsidy
 
         try:
             return set_monthly_subsidy(

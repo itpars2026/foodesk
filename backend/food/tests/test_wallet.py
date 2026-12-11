@@ -21,8 +21,8 @@ from food.models import (
     ReservationSideItem,
     Side,
 )
+from food.selectors.wallet import current_month_wallet
 from food.tests import prepare_monthly_prices
-from food.wallet import current_month_wallet
 
 
 def gregorian(year, month, day):
@@ -239,4 +239,202 @@ class WalletTests(TestCase):
         self.assertIn(
             anonymous_response.status_code,
             (401, 403),
+        )
+
+    def test_wallet_query_scaling(self):
+        url = reverse('reservation-wallet-summary')
+
+        self.make_reservation(
+            day=1,
+            price=100000,
+        )
+
+        with patch(
+            'food.selectors.wallet.timezone.localdate',
+            return_value=gregorian(1405, 8, 1),
+        ):
+            with self.assertNumQueries(3):
+                response = self.client.get(url)
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.data['spent_toman'], 100000)
+            self.assertEqual(response.data['reservation_count'], 1)
+
+            for day in range(2, 11):
+                self.make_reservation(
+                    day=day,
+                    price=100000,
+                )
+
+            with self.assertNumQueries(3):
+                response = self.client.get(url)
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(
+                response.data,
+                {
+                    'month': '1405-08',
+                    'spent_toman': 1000000,
+                    'reservation_count': 10,
+                },
+            )
+
+    def test_wallet_empty_month_uses_one_query(self):
+        self.make_reservation(
+            month=9,
+            day=5,
+            price=250000,
+        )
+
+        with self.assertNumQueries(1):
+            result = self.summary(1405, 8)
+
+        self.assertEqual(
+            result,
+            {
+                'month': '1405-08',
+                'spent_toman': 0,
+                'reservation_count': 0,
+            },
+        )
+
+    def test_wallet_preserves_custom_queryset_scope(self):
+        from food.selectors.reservations import user_reservations
+
+        first, _ = self.make_reservation(
+            day=5,
+            price=100000,
+        )
+
+        self.make_reservation(
+            day=6,
+            price=250000,
+        )
+
+        self.make_reservation(
+            day=7,
+            user=self.other_user,
+            price=900000,
+        )
+
+        queryset = user_reservations(self.user).filter(
+            pk=first.pk,
+        )
+
+        with (
+            patch(
+                'food.selectors.wallet.timezone.localdate',
+                return_value=gregorian(1405, 8, 1),
+            ),
+            self.assertNumQueries(3),
+        ):
+            result = current_month_wallet(queryset)
+
+        self.assertEqual(
+            result,
+            {
+                'month': '1405-08',
+                'spent_toman': 100000,
+                'reservation_count': 1,
+            },
+        )
+
+    def test_wallet_loads_only_active_financial_snapshots(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        reservation, previous = self.make_reservation(
+            day=5,
+            price=800000,
+            sealed=False,
+        )
+
+        ReservationSideItem.objects.create(
+            reservation_item=previous,
+            side=self.side,
+            quantity=2,
+            unit_price=15000,
+        )
+
+        previous.is_sealed = True
+        previous.save(update_fields=['is_sealed'])
+
+        previous.is_current = False
+        previous.save(update_fields=['is_current'])
+
+        current = ReservationItem.objects.create(
+            reservation=reservation,
+            food_price=100000,
+            food_quantity=2,
+            is_sealed=False,
+        )
+
+        ReservationSideItem.objects.create(
+            reservation_item=current,
+            side=self.side,
+            quantity=2,
+            unit_price=15000,
+        )
+
+        ReservationDrinkItem.objects.create(
+            reservation_item=current,
+            drink=self.drink,
+            quantity=3,
+            unit_price=8000,
+        )
+
+        current.is_sealed = True
+        current.save(update_fields=['is_sealed'])
+
+        url = reverse('reservation-wallet-summary')
+
+        with (
+            patch(
+                'food.selectors.wallet.timezone.localdate',
+                return_value=gregorian(1405, 8, 1),
+            ),
+            CaptureQueriesContext(connection) as captured,
+        ):
+            response = self.client.get(url)
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(captured.captured_queries), 3)
+
+        self.assertEqual(
+            response.data,
+            {
+                'month': '1405-08',
+                'spent_toman': 254000,
+                'reservation_count': 1,
+            },
+        )
+
+        sql = [query['sql'] for query in captured.captured_queries]
+
+        self.assertTrue(
+            all(query.lstrip().upper().startswith('SELECT') for query in sql),
+        )
+
+        self.assertIn('"food_reservationitem"."is_current"', sql[0])
+        self.assertIn('"food_reservationitem"."is_cancelled"', sql[0])
+
+        combined = ' '.join(sql)
+
+        for table in (
+            'core_customuser',
+            'food_food',
+            'food_menucategory',
+            'food_side',
+            'food_drink',
+        ):
+            self.assertNotIn(f'"{table}"', combined)
+
+        self.assertIn(
+            f'IN ({current.pk})',
+            sql[1],
+        )
+
+        self.assertIn(
+            f'IN ({current.pk})',
+            sql[2],
         )

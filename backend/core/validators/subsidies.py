@@ -1,7 +1,7 @@
 def validate_subsidy_change(year, month, receive_subsidy, *, now=None):
     from django.core.exceptions import ValidationError
 
-    from core.subsidy import can_change_subsidy
+    from core.services.subsidies import can_change_subsidy
 
     if type(receive_subsidy) is not bool:
         raise ValidationError('وضعیت یارانه نامعتبر است.')

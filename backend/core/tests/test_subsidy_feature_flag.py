@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.models import MonthlySubsidyPreference, Profile
-from core.subsidy import current_and_next_jalali_month
+from core.services.subsidies import current_and_next_jalali_month
 
 
 class MonthlySubsidyFeatureFlagTests(TestCase):

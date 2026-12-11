@@ -74,26 +74,6 @@ class CoreCompatibilityTests(TestCase):
             profiles.update_profile_preferences,
         )
 
-    def test_subsidy_imports(self):
-        legacy = import_module('core.subsidy')
-        canonical = import_module('core.services.subsidies')
-
-        names = (
-            'jalali_month_bounds',
-            'subsidy_deadline',
-            'current_and_next_jalali_month',
-            'can_change_subsidy',
-            'effective_subsidy',
-            'set_monthly_subsidy',
-        )
-
-        for name in names:
-            with self.subTest(name=name):
-                self.assertIs(
-                    getattr(legacy, name),
-                    getattr(canonical, name),
-                )
-
     def test_branding_validator_migration_compatibility(self):
         canonical = import_module('core.validators.branding')
         migration = import_module('core.migrations.0007_site_settings')

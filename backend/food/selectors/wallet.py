@@ -1,6 +1,5 @@
 """Read-only monthly reservation spending summary."""
 
-from django.db.models import Prefetch
 from django.utils import timezone
 
 import jdatetime
@@ -22,33 +21,33 @@ def current_month_wallet(queryset):
     else:
         end = jdatetime.date(year, month + 1, 1).togregorian()
 
-    current_items = Prefetch(
-        'items',
-        queryset=ReservationItem.objects.filter(
-            is_current=True,
-            is_cancelled=False,
-        ).prefetch_related(
-            'side_items',
-            'drink_items',
-        ),
-        to_attr='wallet_current_items',
+    eligible_reservations = (
+        queryset.filter(
+            menu__date__gte=start,
+            menu__date__lt=end,
+            status=Reservation.Status.RESERVED,
+        )
+        .select_related(None)
+        .prefetch_related(None)
+        .order_by()
+        .values('pk')
     )
 
-    reservations = queryset.filter(
-        menu__date__gte=start,
-        menu__date__lt=end,
-        status=Reservation.Status.RESERVED,
-    ).prefetch_related(current_items)
+    current_items = (
+        ReservationItem.objects.active()
+        .filter(reservation_id__in=eligible_reservations)
+        .prefetch_related(
+            'side_items',
+            'drink_items',
+        )
+        .order_by()
+    )
 
     amount = 0
     count = 0
 
-    for reservation in reservations:
-        items = reservation.wallet_current_items
-        if not items:
-            continue
-
-        amount += items[0].total_price
+    for item in current_items:
+        amount += item.total_price
         count += 1
 
     return {

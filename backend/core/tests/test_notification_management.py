@@ -4,7 +4,7 @@ from django.contrib.auth.models import Group
 from django.test import TestCase
 
 from core.models import CustomUser, Notification, NotificationRecipient
-from core.notification_management import create_manual_notification
+from core.notifications.management import create_manual_notification
 from core.roles import EMPLOYEE_ROLE, HR_FOOD_ROLE
 
 

@@ -24,7 +24,7 @@ from core.serializers import (
     ProfileSerializer,
     SessionUserSerializer,
 )
-from core.subsidy import (
+from core.services.subsidies import (
     can_change_subsidy,
     current_and_next_jalali_month,
     effective_subsidy,

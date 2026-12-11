@@ -25,7 +25,7 @@ class EmployeeViewSet(
         HasChangedInitialPassword,
         IsHRFoodOrSuperAdmin,
     ]
-    queryset = CustomUser.objects.filter(profile__isnull=False).select_related('profile')
+    queryset = CustomUser.objects.having_profile().with_employee_details()
 
     def get_serializer_class(self):
         if self.action == 'create':

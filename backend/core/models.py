@@ -8,17 +8,24 @@ from django.utils import timezone
 
 from typing import ClassVar
 
+from common.querysets import ActiveQuerySet
 from core.base_models import TimeStampedModel
+from core.managers import CustomUserManager, SiteSettingsManager
+from core.querysets import MonthlySubsidyPreferenceQuerySet, NotificationRecipientQuerySet
 from core.validators import validate_brand_image
 
 
 class CustomUser(AbstractUser):
     """Project user model; employee fields will live in the Profile model."""
 
+    objects = CustomUserManager()
+
     must_change_password = models.BooleanField(default=False)
 
 
 class Building(TimeStampedModel):
+    objects = ActiveQuerySet.as_manager()
+
     number = models.CharField(max_length=5, unique=True)
     is_active = models.BooleanField(default=True)
 
@@ -30,6 +37,8 @@ class Building(TimeStampedModel):
 
 
 class Department(TimeStampedModel):
+    objects = ActiveQuerySet.as_manager()
+
     number = models.CharField(max_length=3, unique=True)
     is_active = models.BooleanField(default=True)
 
@@ -58,6 +67,8 @@ class Profile(models.Model):
 
 class SiteSettings(TimeStampedModel):
     """Single database-backed configuration for public site branding."""
+
+    objects = SiteSettingsManager()
 
     site_name = models.CharField(max_length=100, default='فود')
     site_name_en = models.CharField(max_length=100, default='Foodesk')
@@ -165,6 +176,8 @@ class NotificationRole(TimeStampedModel):
 
 
 class NotificationRecipient(TimeStampedModel):
+    objects = NotificationRecipientQuerySet.as_manager()
+
     notification = models.ForeignKey(Notification, on_delete=models.CASCADE, related_name='recipients')
 
     user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='notifications')
@@ -193,6 +206,8 @@ class NotificationRecipient(TimeStampedModel):
 
 class MonthlySubsidyPreference(TimeStampedModel):
     """An employee's explicit subsidy selection for one Jalali month."""
+
+    objects = MonthlySubsidyPreferenceQuerySet.as_manager()
 
     profile = models.ForeignKey(Profile, on_delete=models.CASCADE, related_name='subsidy_preferences')
 

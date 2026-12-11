@@ -15,7 +15,7 @@ from food.models import (
     Side,
 )
 from food.services.deadlines import validate_reservation_window
-from food.services.pricing import ReservationPricing
+from food.services.pricing import ReservationPricing, _BatchMonthlyPrices
 
 
 def validate_reservation_building(building: Building | None) -> Building:
@@ -43,6 +43,7 @@ class ReservationService:
         cancelled: bool = False,
         holiday_id: int | None = None,
         pricing_period: PricingPeriod | None = None,
+        batch_prices: _BatchMonthlyPrices | None = None,
     ) -> ReservationItem:
         previous = reservation.items.select_for_update().filter(is_current=True).first()
 
@@ -89,6 +90,7 @@ class ReservationService:
                 drink,
                 side_selections=side_selections,
                 drink_selections=drink_selections,
+                batch_prices=batch_prices,
             )
 
         if not cancelled:
@@ -168,13 +170,23 @@ class ReservationService:
             list(menus.values()),
         )
 
+        batch_prices = _BatchMonthlyPrices(
+            menus,
+            pricing_periods,
+            rows,
+        )
+
+        existing_menu_ids = set(
+            Reservation.objects.for_user(user).filter(menu_id__in=menus).order_by().values_list('menu_id', flat=True)
+        )
+
         results = []
         for row in rows:
             menu = menus[row['menu'].pk]
             validate_reservation_window(menu, cutoff_hour)
             if menu.status != MenuStatus.AVAILABLE:
                 raise ValidationError({'menu': 'این منو برای رزرو در دسترس نیست.'})
-            if Reservation.objects.filter(user=user, menu=menu).exists():
+            if menu.pk in existing_menu_ids:
                 raise ValidationError(
                     {'menu': f'برای منوی {menu.category.name} در تاریخ {menu.date} قبلاً رزرو ثبت شده است.'}
                 )
@@ -189,7 +201,9 @@ class ReservationService:
                 reservation,
                 revision_data,
                 pricing_period=pricing_periods[menu.date],
+                batch_prices=batch_prices,
             )
+            existing_menu_ids.add(menu.pk)
             results.append(reservation)
         return results
 

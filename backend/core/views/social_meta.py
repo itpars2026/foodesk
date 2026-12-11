@@ -9,7 +9,7 @@ from core.models import SiteSettings
 @never_cache
 @require_GET
 def public_social_meta(request):
-    config = SiteSettings.objects.filter(pk=1).first()
+    config = SiteSettings.objects.get_config()
 
     site_name = config.site_name if config and config.site_name else 'فود'
     description = config.site_description if config and config.site_description else 'سامانه رزرو غذای سازمانی'

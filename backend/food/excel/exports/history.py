@@ -3,6 +3,7 @@
 from rest_framework.exceptions import ValidationError
 
 from django.conf import settings
+from django.db.models import Prefetch
 
 import jdatetime
 from openpyxl import Workbook
@@ -14,6 +15,7 @@ from common.excel.security import escape_formula
 from common.excel.workbook import workbook_response
 from food.jalali import format_jalali_date
 from food.models import Reservation
+from food.selectors.reservations import history_revision_queryset
 
 
 def safe_text(value):
@@ -97,11 +99,12 @@ def building_snapshot(item):
 def _get_reservations(queryset):
     reservations = list(
         queryset.select_related('menu__food')
+        .prefetch_related(None)
         .prefetch_related(
-            'items__side',
-            'items__drink',
-            'items__side_items__side',
-            'items__drink_items__drink',
+            Prefetch(
+                'items',
+                queryset=history_revision_queryset(),
+            ),
         )
         .order_by('-menu__date', '-pk')
     )
@@ -190,7 +193,7 @@ def _update_monthly_totals(monthly, month, reservation, current):
         totals['food_amount'] += current.food_price * current.food_quantity
         totals['side_amount'] += sum(product[3] for product in get_products(current, 'پیش‌غذا'))
         totals['drink_amount'] += sum(product[3] for product in get_products(current, 'نوشیدنی'))
-        totals['total'] += reservation.total_price
+        totals['total'] += current.total_price
     return active
 
 
@@ -314,7 +317,7 @@ def _get_subsidy_statuses(reservations):
 
     if settings.MONTHLY_SUBSIDY_ENABLED:
         from core.models import Profile
-        from food.history_subsidy import history_subsidy_statuses
+        from food.selectors.history import history_subsidy_statuses
 
         profile = Profile.objects.filter(user=reservations[0].user).first()
 

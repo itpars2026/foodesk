@@ -145,15 +145,19 @@ class HolidayActionsMixin:
         date_serializer.is_valid(raise_exception=True)
         day = date_serializer.validated_data['date']
 
-        reservations = holiday_preview_reservations(day)
+        reservations = list(holiday_preview_reservations(day))
 
         return Response(
             {
                 'date': day.isoformat(),
                 'is_holiday': Holiday.objects.filter(date=day, is_active=True).exists(),
-                'reservation_count': reservations.count(),
-                'affected_users': reservations.values('user_id').distinct().count(),
-                'total_toman': sum(reservation.total_price for reservation in reservations),
+                'reservation_count': len(reservations),
+                'affected_users': len({reservation.user_id for reservation in reservations}),
+                'total_toman': sum(
+                    item.total_price
+                    for reservation in reservations
+                    for item in reservation.holiday_preview_current_items
+                ),
             }
         )
 

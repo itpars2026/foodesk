@@ -5,7 +5,7 @@ from collections import defaultdict
 import jdatetime
 
 from core.models import MonthlySubsidyPreference, Profile
-from core.subsidy import jalali_month_bounds, subsidy_deadline
+from core.services.subsidies import jalali_month_bounds, subsidy_deadline
 from food.excel.exports.daily_helpers import excel_personnel_number, format_sheet, key_sort
 from food.models import Reservation
 
