@@ -4,6 +4,7 @@ from django.db.models import Q
 
 from typing import ClassVar
 
+from common.jalali import format_jalali_date
 from common.querysets import ActiveQuerySet
 from core.base_models import TimeStampedModel
 
@@ -119,7 +120,7 @@ class Menu(TimeStampedModel):
         ]
 
     def __str__(self) -> str:
-        return f'{self.date} [{self.category}]: {self.food}'
+        return f'{format_jalali_date(self.date) if self.date else self.date} [{self.category}]: {self.food}'
 
     @property
     def effective_status(self) -> str:
@@ -162,7 +163,7 @@ class Reservation(TimeStampedModel):
         return self.items.current().first()
 
     def __str__(self) -> str:
-        return f'{self.user} - {self.menu.date}'
+        return f'{self.user} - {format_jalali_date(self.menu.date) if self.menu.date else self.menu.date}'
 
 
 class ReservationItem(TimeStampedModel):
@@ -380,7 +381,7 @@ class Holiday(TimeStampedModel):
         verbose_name_plural = 'Holidays'
 
     def __str__(self) -> str:
-        return f'{self.date} - {self.description}'
+        return f'{format_jalali_date(self.date) if self.date else self.date} - {self.description}'
 
 
 class PricingPeriod(TimeStampedModel):

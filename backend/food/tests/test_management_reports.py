@@ -314,7 +314,7 @@ class ManagementReportTests(TestCase):
         sheet = workbook.active
         rows = list(sheet.values)
 
-        from food.jalali import format_jalali_date
+        from common.jalali import format_jalali_date
 
         self.assertEqual(len(rows), 2)
         self.assertEqual(
@@ -352,7 +352,7 @@ class ManagementReportTests(TestCase):
 
         from openpyxl import load_workbook
 
-        from food.jalali import format_jalali_date
+        from common.jalali import format_jalali_date
 
         viewer = create_user_in_group('viewer-excel-detail', VIEWER_ROLE)
 

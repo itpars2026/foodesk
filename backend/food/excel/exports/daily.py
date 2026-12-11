@@ -5,14 +5,12 @@ from collections import defaultdict
 
 from openpyxl import Workbook
 
+from common.datetime import local_now
 from common.excel.workbook import workbook_response
+from common.jalali import format_jalali_date
 from food.excel.exports.daily_helpers import excel_personnel_number, format_sheet, key_sort, quantities, safe_label
 from food.excel.exports.subsidy import write_subsidy_sheet
-from food.jalali import format_jalali_date
-from food.menu_status import (
-    active_holiday_dates,
-    menu_status_label,
-)
+from food.menu_status import active_holiday_dates, menu_status_label
 from food.models import Drink, Menu, MenuStatus, Reservation, ReservationItem, Side
 
 PERSIAN_WEEKDAYS = ('دوشنبه', 'سه‌شنبه', 'چهارشنبه', 'پنجشنبه', 'جمعه', 'شنبه', 'یکشنبه')
@@ -198,6 +196,13 @@ def write_delivery_sheet(delivery, delivery_counts, sides, drinks):
         )
 
 
+def daily_report_filename(start_date, end_date):
+    start = format_jalali_date(start_date).replace('/', '')
+    end = format_jalali_date(end_date).replace('/', '')
+    timestamp = local_now().strftime('%H%M')
+    return f'daily-report-{start}-{end}-{timestamp}.xlsx'
+
+
 def export_daily_excel(start_date, end_date):
     """Export daily reservations, procurement and building delivery."""
     sides, drinks = get_catalog_columns()
@@ -239,6 +244,6 @@ def export_daily_excel(start_date, end_date):
 
     return workbook_response(
         workbook,
-        'food-daily-report.xlsx',
+        daily_report_filename(start_date, end_date),
         close=True,
     )

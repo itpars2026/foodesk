@@ -4,6 +4,7 @@ from django.utils import timezone
 
 import jdatetime
 
+from common.jalali import jalali_month_range
 from food.models import Reservation, ReservationItem
 
 
@@ -14,12 +15,7 @@ def current_month_wallet(queryset):
     year = jalali_today.year
     month = jalali_today.month
 
-    start = jdatetime.date(year, month, 1).togregorian()
-
-    if month == 12:
-        end = jdatetime.date(year + 1, 1, 1).togregorian()
-    else:
-        end = jdatetime.date(year, month + 1, 1).togregorian()
+    start, end = jalali_month_range(year, month)
 
     eligible_reservations = (
         queryset.filter(

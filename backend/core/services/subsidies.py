@@ -2,21 +2,15 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
-from datetime import datetime, time, timedelta
+from datetime import datetime, time
 
 import jdatetime
 
-from core.models import MonthlySubsidyPreference
-from core.validators import validate_subsidy_change
+from common.datetime import local_datetime, local_now
+from common.jalali import current_and_next_jalali_month
 
-
-def jalali_month_bounds(year: int, month: int):
-    if not 1 <= month <= 12 or year < 1:
-        raise ValueError('Invalid Jalali year or month')
-    first = jdatetime.date(year, month, 1).togregorian()
-    next_year, next_month = (year + 1, 1) if month == 12 else (year, month + 1)
-    next_first = jdatetime.date(next_year, next_month, 1).togregorian()
-    return first, next_first - timedelta(days=1)
+from ..models import MonthlySubsidyPreference
+from ..validators import validate_subsidy_change
 
 
 def subsidy_deadline(year: int, month: int, cutoff_hour: int = 10):
@@ -30,17 +24,8 @@ def subsidy_deadline(year: int, month: int, cutoff_hour: int = 10):
     )
 
 
-def current_and_next_jalali_month(now=None):
-    now = timezone.localtime(now or timezone.now(), timezone.get_default_timezone())
-    today = jdatetime.date.fromgregorian(date=now.date())
-    current = (today.year, today.month)
-
-    following = (today.year + 1, 1) if today.month == 12 else (today.year, today.month + 1)
-    return current, following
-
-
 def can_change_subsidy(year: int, month: int, *, now=None, cutoff_hour=10):
-    now = timezone.localtime(now or timezone.now(), timezone.get_default_timezone())
+    now = local_datetime(now) if now is not None else local_now()
     return (year, month) in current_and_next_jalali_month(now) and now < subsidy_deadline(year, month, cutoff_hour)
 
 

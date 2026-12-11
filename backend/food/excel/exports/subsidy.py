@@ -1,24 +1,17 @@
-from django.utils import timezone
-
 from collections import defaultdict
 
 import jdatetime
 
+from common.datetime import local_now
+from common.jalali import jalali_month_bounds, jalali_month_index
 from core.models import MonthlySubsidyPreference, Profile
-from core.services.subsidies import jalali_month_bounds, subsidy_deadline
+from core.services.subsidies import subsidy_deadline
 from food.excel.exports.daily_helpers import excel_personnel_number, format_sheet, key_sort
 from food.models import Reservation
 
 
-def month_index(year, month):
-    return year * 12 + month - 1
-
-
 def _latest_locked_month():
-    now = timezone.localtime(
-        timezone.now(),
-        timezone.get_default_timezone(),
-    )
+    now = local_now()
     today = jdatetime.date.fromgregorian(date=now.date())
 
     latest_year, latest_month = today.year, today.month
@@ -61,7 +54,7 @@ def _preferences(profile_ids, latest_year, latest_index):
         )
         .iterator()
     ):
-        index = month_index(year, month)
+        index = jalali_month_index(year, month)
         if index <= latest_index:
             preferences[(profile_id, year, month)] = enabled
             historical_months.add(index)
@@ -88,7 +81,7 @@ def _ordered_users(user_ids, latest_day, historical_months):
             date=service_date,
         )
         year, month = jalali_date.year, jalali_date.month
-        index = month_index(year, month)
+        index = jalali_month_index(year, month)
 
         historical_months.add(index)
         ordered_users_by_month[(year, month)].add(user_id)
@@ -137,7 +130,7 @@ def write_subsidy_sheet(workbook):
 
     latest_year, latest_month = _latest_locked_month()
 
-    latest_index = month_index(latest_year, latest_month)
+    latest_index = jalali_month_index(latest_year, latest_month)
     _, latest_day = jalali_month_bounds(latest_year, latest_month)
 
     employees, profile_ids, user_ids = _employees()

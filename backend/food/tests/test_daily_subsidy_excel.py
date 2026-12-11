@@ -83,7 +83,7 @@ class DailySubsidyExcelTests(TestCase):
         start = jdatetime.date(1405, 10, 1).togregorian()
         end = jdatetime.date(1405, 10, 25).togregorian()
 
-        with patch('food.excel.exports.subsidy.timezone.now', return_value=now):
+        with patch('common.datetime.timezone.now', return_value=now):
             response = export_daily_excel(start, end)
 
         return load_workbook(BytesIO(response.content))

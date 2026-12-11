@@ -71,7 +71,7 @@ unfixable = []
 "config/settings/*.py" = ["F403", "F405"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["config", "core", "food"]
+known-first-party = ["common", "config", "core", "food"]
 section-order = [
     "future",
     "drf",

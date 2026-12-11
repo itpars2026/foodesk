@@ -164,7 +164,7 @@ def restore_reservations_for_cancelled_holiday(
         datetime_modified=timezone.now(),
     )
 
-    from food.jalali import format_jalali_date
+    from common.jalali import format_jalali_date
     from food.signals import holiday_deleted
 
     holiday_id_for_event = holiday.pk

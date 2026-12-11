@@ -37,6 +37,7 @@ INSTALLED_APPS = [
     'rest_framework',
     'drf_spectacular',
     # local apps
+    'common',
     'core',
     'food',
 ]
@@ -56,7 +57,7 @@ ROOT_URLCONF = 'config.urls'
 TEMPLATES = [
     {
         'BACKEND': 'django.template.backends.django.DjangoTemplates',
-        'DIRS': [],
+        'DIRS': [BASE_DIR / 'common' / 'templates'],
         'APP_DIRS': True,
         'OPTIONS': {
             'context_processors': [

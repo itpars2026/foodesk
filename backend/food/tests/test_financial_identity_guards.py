@@ -4,7 +4,7 @@ from django.test import TestCase
 
 from datetime import timedelta
 
-from food.jalali import parse_jalali_date
+from common.jalali import parse_jalali_date
 from food.models import Food, Menu, MenuCategory, MenuStatus, Reservation, ReservationItem
 from food.tests import prepare_monthly_prices
 

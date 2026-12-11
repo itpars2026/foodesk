@@ -56,14 +56,12 @@ describe('Report Excel browser resource cleanup', () => {
       },
     )
 
-    saveReportExcel(blob)
+    saveReportExcel({ blob, filename: 'daily-report-14050914-14050917-1645.xlsx' })
 
     expect(createObjectURL).toHaveBeenCalledWith(blob)
     expect(click).toHaveBeenCalledTimes(1)
 
-    expect(filename).toMatch(
-      /^food-daily-report-\d{4}-\d{2}-\d{2}\.xlsx$/,
-    )
+    expect(filename).toBe('daily-report-14050914-14050917-1645.xlsx')
 
     expect(href).toBe('blob:report-test')
 
@@ -91,7 +89,7 @@ describe('Report Excel browser resource cleanup', () => {
     })
 
     expect(() =>
-      saveReportExcel(new Blob(['test'])),
+      saveReportExcel({ blob: new Blob(['test']), filename: 'daily-report.xlsx' }),
     ).toThrow('Download failed')
 
     expect(revokeObjectURL).toHaveBeenCalledTimes(1)

@@ -432,8 +432,8 @@ class HolidayManagementAPITests(TestCase):
     def test_admin_form_rejects_future_holiday(self):
         from unittest.mock import patch
 
+        from common.jalali import format_jalali_date
         from food.forms import HolidayAdminForm
-        from food.jalali import format_jalali_date
 
         with patch(
             'django.utils.timezone.localdate',

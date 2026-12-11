@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from datetime import date, timedelta
 
-from food.jalali import parse_jalali_date
+from common.jalali import parse_jalali_date
 from food.models import (
     Drink,
     DrinkPrice,

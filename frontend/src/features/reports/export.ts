@@ -3,10 +3,15 @@ import { apiClient } from '@/api/client'
 
 import type { ReportDateRange } from './types'
 
+export type ReportExcelFile = {
+  blob: Blob
+  filename: string
+}
+
 export async function fetchReportExcel(
   range: ReportDateRange,
   signal: AbortSignal,
-): Promise<Blob> {
+): Promise<ReportExcelFile> {
   signal.throwIfAborted()
 
   const response = await apiClient.get<Blob>(
@@ -23,31 +28,25 @@ export async function fetchReportExcel(
 
   signal.throwIfAborted()
 
-  return response.data
+  return {
+    blob: response.data,
+    filename: reportExcelFilename(response.headers['content-disposition']),
+  }
 }
 
-export function reportExcelFilename(
-  date = new Date(),
-): string {
-  const parts = new Intl.DateTimeFormat(
-    'en-US-u-ca-persian',
-    {
-      timeZone: 'Asia/Tehran',
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit',
-    },
-  ).formatToParts(date)
+export function reportExcelFilename(disposition: unknown): string {
+  const match = typeof disposition === 'string'
+    ? disposition.match(/(?:^|;)\s*filename\s*=\s*"?([^";]+)"?/i)
+    : null
 
-  const datePart = (type: string) =>
-    parts.find((part) => part.type === type)?.value
+  const filename = match?.[1]?.trim()
 
-  const exportDate =
-    `${datePart('year')}-${datePart('month')}-${datePart('day')}`
-
-  return `food-daily-report-${exportDate}.xlsx`
+  return filename &&
+    /^daily-report-[0-9]{8}-[0-9]{8}-(?:[01][0-9]|2[0-3])[0-5][0-9]\.xlsx$/.test(filename)
+    ? filename
+    : 'daily-report.xlsx'
 }
 
-export function saveReportExcel(blob: Blob): void {
-  downloadBlob(blob, reportExcelFilename)
+export function saveReportExcel(file: ReportExcelFile): void {
+  downloadBlob(file.blob, file.filename)
 }

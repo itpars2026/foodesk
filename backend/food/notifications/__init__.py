@@ -1,1 +1,0 @@
-"""Food domain notification handlers."""

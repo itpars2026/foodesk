@@ -7,12 +7,14 @@ import {
   saveReportExcel,
 } from '@/features/reports/export'
 
+import type { ReportExcelFile } from '@/features/reports/export'
+
 import type {
   ReportDateRange,
 } from '@/features/reports/types'
 
 export function useReportExport() {
-  return useSessionFileExport<[ReportDateRange], Blob>({
+  return useSessionFileExport<[ReportDateRange], ReportExcelFile>({
     fetchFile: (signal, range) =>
       fetchReportExcel(range, signal),
 
