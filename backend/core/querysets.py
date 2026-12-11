@@ -20,6 +20,22 @@ class CustomUserQuerySet(ActiveQuerySet):
             'profile__department',
         )
 
+    def with_roles(self):
+        return self.prefetch_related('groups')
+
+    def search_employees(self, query):
+        queryset = self
+
+        for term in query.split():
+            queryset = queryset.filter(
+                Q(username__icontains=term)
+                | Q(profile__personnel_number__icontains=term)
+                | Q(first_name__icontains=term)
+                | Q(last_name__icontains=term)
+            )
+
+        return queryset
+
     def having_profile(self):
         return self.filter(profile__isnull=False)
 

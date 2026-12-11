@@ -1,20 +1,23 @@
 from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from django.conf import settings
 from django.contrib.auth import login as auth_login, logout as auth_logout, update_session_auth_hash
+from django.db import transaction
 from django.http import Http404
 from django.middleware.csrf import get_token
 from django.shortcuts import get_object_or_404
 from django.utils.decorators import method_decorator
 from django.views.decorators.csrf import csrf_protect, ensure_csrf_cookie
+from django.views.decorators.debug import sensitive_variables
 
 from typing import ClassVar
 
-from core.models import Profile
+from core.models import CustomUser, Profile
 from core.permissions import HasChangedInitialPassword
 from core.selectors.profiles import profile_options
 from core.serializers import (
@@ -85,14 +88,45 @@ class AuthViewSet(viewsets.GenericViewSet):
 
     @extend_schema(responses={200: SessionUserSerializer})
     @action(detail=False, methods=['post'], url_path='change-password')
+    @transaction.atomic
+    @sensitive_variables()
     def change_password(self, request):
-        serializer = self.get_serializer(data=request.data)
+        authenticated_user = request.user
+
+        user = CustomUser.objects.select_for_update().get(
+            pk=authenticated_user.pk,
+        )
+
+        if (
+            not user.is_active
+            or user.auth_version != authenticated_user.auth_version
+            or user.password != authenticated_user.password
+        ):
+            raise PermissionDenied(
+                'Your authentication state has changed. Sign in again.',
+            )
+
+        serializer = self.get_serializer(
+            data=request.data,
+            context={
+                **self.get_serializer_context(),
+                'locked_user': user,
+            },
+        )
+
         serializer.is_valid(raise_exception=True)
-        user = request.user
+
         user.set_password(serializer.validated_data['new_password'])
         user.must_change_password = False
-        user.save(update_fields=('password', 'must_change_password'))
-        update_session_auth_hash(request, user)
+
+        user.save(
+            update_fields=('password', 'must_change_password'),
+        )
+
+        transaction.on_commit(
+            lambda: update_session_auth_hash(request, user),
+        )
+
         return Response(SessionUserSerializer(user).data)
 
     @action(detail=False, methods=['get', 'patch'])

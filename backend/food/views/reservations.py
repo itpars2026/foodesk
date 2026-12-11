@@ -16,6 +16,7 @@ from core.permissions import (
 )
 from food.excel.exports.history import export_full_history
 from food.models import Reservation
+from food.permissions import CanModifyOwnReservations
 from food.selectors.holidays import weekly_holidays
 from food.selectors.menus import (
     monthly_reservation_pricing,
@@ -43,7 +44,11 @@ from food.services import create_reservations, revise_reservation
 
 class ReservationViewSet(viewsets.ModelViewSet):
     http_method_names: ClassVar[list] = ['get', 'post', 'patch', 'head', 'options']
-    permission_classes: ClassVar[list] = [IsAuthenticated, HasChangedInitialPassword]
+    permission_classes: ClassVar[list] = [
+        IsAuthenticated,
+        HasChangedInitialPassword,
+        CanModifyOwnReservations,
+    ]
     queryset = Reservation.objects.none()
     serializer_class = ReservationSerializer
 

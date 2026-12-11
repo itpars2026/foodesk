@@ -1,8 +1,11 @@
 from django.contrib.auth.models import Group
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.views.decorators.debug import sensitive_variables
 
 from core.models import CustomUser, Profile
-from core.roles import EMPLOYEE_ROLE
+from core.roles import EMPLOYEE_ROLE, VIEWER_ROLE
 from core.services.common import UNSET
 from core.validators import (
     normalize_personnel_number,
@@ -50,6 +53,8 @@ def create_employee(
 def update_employee(
     employee: CustomUser,
     *,
+    first_name: str | object = UNSET,
+    last_name: str | object = UNSET,
     personnel_number: str | object = UNSET,
     building_number: str | object = UNSET,
     department_number: str | object = UNSET,
@@ -62,6 +67,12 @@ def update_employee(
 
     if personnel_number is not UNSET:
         employee.username = normalize_personnel_number(str(personnel_number))
+
+    if first_name is not UNSET:
+        employee.first_name = str(first_name).strip()
+
+    if last_name is not UNSET:
+        employee.last_name = str(last_name).strip()
 
     if is_active is not UNSET:
         employee.is_active = bool(is_active)
@@ -88,3 +99,109 @@ def update_employee(
     profile.save()
 
     return employee
+
+
+@transaction.atomic
+@sensitive_variables()
+def reset_employee_password(
+    employee: CustomUser,
+    *,
+    new_password: str,
+) -> CustomUser:
+    employee = CustomUser.objects.select_for_update().get(
+        pk=employee.pk,
+    )
+
+    if new_password == employee.username:
+        raise ValidationError(
+            {
+                'new_password': 'Password cannot equal personnel number.',
+            }
+        )
+
+    if employee.check_password(new_password):
+        raise ValidationError(
+            {
+                'new_password': 'New password must differ from current password.',
+            }
+        )
+
+    try:
+        validate_password(new_password, user=employee)
+    except ValidationError as exc:
+        raise ValidationError(
+            {
+                'new_password': exc.messages,
+            }
+        ) from exc
+
+    employee.set_password(new_password)
+    employee.must_change_password = True
+    employee.auth_version += 1
+
+    employee.save(
+        update_fields=[
+            'password',
+            'must_change_password',
+            'auth_version',
+        ],
+    )
+
+    return employee
+
+
+@transaction.atomic
+def update_employee_viewer_role(
+    employee: CustomUser,
+    *,
+    enabled: bool,
+) -> tuple[CustomUser, bool]:
+    employee = CustomUser.objects.select_for_update().get(
+        pk=employee.pk,
+    )
+
+    roles = set(
+        employee.groups.values_list('name', flat=True),
+    )
+
+    if EMPLOYEE_ROLE not in roles:
+        raise ValidationError(
+            {
+                'enabled': 'The target user must have the Employee role.',
+            }
+        )
+
+    if employee.is_staff or employee.is_superuser:
+        raise ValidationError(
+            {
+                'enabled': 'Protected accounts cannot be managed here.',
+            }
+        )
+
+    if roles - {EMPLOYEE_ROLE, VIEWER_ROLE}:
+        raise ValidationError(
+            {
+                'enabled': 'Protected roles cannot be managed here.',
+            }
+        )
+
+    if employee.user_permissions.exists():
+        raise ValidationError(
+            {
+                'enabled': 'Accounts with direct permissions are protected.',
+            }
+        )
+
+    currently_enabled = VIEWER_ROLE in roles
+
+    if enabled == currently_enabled:
+        return employee, False
+
+    viewer_group = Group.objects.get(name=VIEWER_ROLE)
+
+    if enabled:
+        employee.groups.add(viewer_group)
+    else:
+        employee.groups.remove(viewer_group)
+
+    return employee, True

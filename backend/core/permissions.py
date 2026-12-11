@@ -2,7 +2,7 @@ from rest_framework.permissions import BasePermission
 
 from typing import ClassVar
 
-from core.roles import HR_FOOD_ROLE, VIEWER_ROLE
+from core.roles import EMPLOYEE_ROLE, HR_FOOD_ROLE, VIEWER_ROLE
 
 
 class HasChangedInitialPassword(BasePermission):
@@ -18,9 +18,12 @@ class IsHRFoodOrSuperAdmin(BasePermission):
 
     EMPLOYEE_ACTION_PERMISSIONS: ClassVar[dict[str, str]] = {
         'list': 'core.view_customuser',
+        'search': 'core.view_customuser',
         'retrieve': 'core.view_customuser',
         'create': 'core.add_customuser',
         'partial_update': 'core.change_customuser',
+        'reset_password': 'core.change_customuser',
+        'viewer_role': 'core.change_customuser',
         'update': 'core.change_customuser',
     }
 
@@ -37,11 +40,37 @@ class IsHRFoodOrSuperAdmin(BasePermission):
         if getattr(view, 'basename', None) == 'employee':
             required = self.EMPLOYEE_ACTION_PERMISSIONS.get(getattr(view, 'action', None))
 
+            if (
+                getattr(view, 'action', None) in ('reset_password', 'viewer_role')
+                and not user.groups.filter(name=HR_FOOD_ROLE).exists()
+            ):
+                return False
+
             return bool(required and user.has_perm(required))
 
         # Preserve existing behavior for other endpoints using this
         # permission class, including subsidy preferences.
         return user.groups.filter(name=HR_FOOD_ROLE).exists()
+
+    def has_object_permission(self, request, view, obj) -> bool:
+        if getattr(view, 'basename', None) != 'employee':
+            return True
+
+        if request.method in ('GET', 'HEAD', 'OPTIONS'):
+            return True
+
+        user = request.user
+
+        if user.is_superuser:
+            return True
+
+        if obj.pk == user.pk or obj.is_superuser or obj.is_staff:
+            return False
+
+        if obj.user_permissions.exists():
+            return False
+
+        return not obj.groups.exclude(name__in=(EMPLOYEE_ROLE, VIEWER_ROLE)).exists()
 
 
 class IsHRFoodViewerOrSuperAdmin(BasePermission):

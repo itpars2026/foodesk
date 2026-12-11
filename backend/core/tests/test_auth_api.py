@@ -1,5 +1,5 @@
 from django.contrib.auth.models import Group, Permission
-from django.test import Client, TestCase
+from django.test import Client, TransactionTestCase
 from django.urls import reverse
 
 import json
@@ -9,9 +9,8 @@ from core.serializers import SessionUserSerializer
 from core.services import create_employee
 
 
-class AuthenticationAPITests(TestCase):
-    @classmethod
-    def setUpTestData(cls):
+class AuthenticationAPITests(TransactionTestCase):
+    def setUp(self):
         Building.objects.create(number='07', is_active=True)
         Department.objects.create(number='003', is_active=True)
 
@@ -146,10 +145,11 @@ class AuthenticationAPITests(TestCase):
         self.assertFalse(employee.must_change_password)
         self.assertTrue(employee.check_password('Safer-Meal-Password-2026'))
         self.assertFalse(employee.check_password('0012345678'))
-        self.assertEqual(
-            self.client.get(reverse('auth-session')).status_code,
-            200,
-        )
+        session_response = self.client.get(reverse('auth-session'))
+
+        self.assertEqual(session_response.status_code, 200)
+        self.assertEqual(session_response.json()['id'], employee.pk)
+        self.assertFalse(session_response.json()['must_change_password'])
 
     def test_new_password_cannot_equal_personnel_number(self):
         employee = self.create_test_employee()

@@ -5,6 +5,7 @@ from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import F, Q
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 
 from typing import ClassVar
 
@@ -21,6 +22,23 @@ class CustomUser(AbstractUser):
     objects = CustomUserManager()
 
     must_change_password = models.BooleanField(default=False)
+
+    auth_version = models.PositiveBigIntegerField(
+        default=0,
+        editable=False,
+    )
+
+    def _get_session_auth_hash(self, secret=None):
+        # Preserve sessions created before auth versioning was introduced.
+        if self.auth_version == 0:
+            return super()._get_session_auth_hash(secret=secret)
+
+        return salted_hmac(
+            'core.CustomUser.session_auth_hash.v1',
+            f'{self.password}:{self.auth_version}',
+            secret=secret,
+            algorithm='sha256',
+        ).hexdigest()
 
 
 class Building(TimeStampedModel):

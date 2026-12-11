@@ -50,6 +50,16 @@ class EmployeeCreateSerializer(serializers.Serializer):
 
 
 class EmployeeUpdateSerializer(serializers.Serializer):
+    first_name = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
+    )
+    last_name = serializers.CharField(
+        max_length=150,
+        required=False,
+        allow_blank=True,
+    )
     personnel_number = serializers.CharField(max_length=32, required=False)
     building_number = serializers.CharField(max_length=32, required=False)
     department_number = serializers.CharField(max_length=32, required=False)
@@ -63,3 +73,95 @@ class EmployeeUpdateSerializer(serializers.Serializer):
 
     def to_representation(self, instance):
         return EmployeeSerializer(instance, context=self.context).data
+
+
+class EmployeeSearchQuerySerializer(serializers.Serializer):
+    q = serializers.CharField(
+        required=False,
+        allow_blank=True,
+        max_length=100,
+        default='',
+    )
+
+
+class EmployeeSearchSerializer(EmployeeSerializer):
+    roles = serializers.SerializerMethodField()
+
+    class Meta(EmployeeSerializer.Meta):
+        fields = (*EmployeeSerializer.Meta.fields, 'roles')
+        read_only_fields = fields
+
+    def get_roles(self, obj) -> list[str]:
+        return sorted(group.name for group in obj.groups.all())
+
+
+class EmployeePasswordResetSerializer(serializers.Serializer):
+    new_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        max_length=128,
+    )
+
+    confirm_password = serializers.CharField(
+        write_only=True,
+        trim_whitespace=False,
+        max_length=128,
+    )
+
+    def validate(self, attrs):
+        if attrs['new_password'] != attrs['confirm_password']:
+            raise serializers.ValidationError(
+                {
+                    'confirm_password': 'Passwords do not match.',
+                }
+            )
+
+        return attrs
+
+
+class EmployeeViewerRoleUpdateSerializer(serializers.Serializer):
+    enabled = serializers.BooleanField()
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict):
+            raise serializers.ValidationError(
+                {
+                    'non_field_errors': [
+                        'A JSON object is required.',
+                    ],
+                }
+            )
+
+        if set(data.keys()) - {'enabled'}:
+            raise serializers.ValidationError(
+                {
+                    'non_field_errors': [
+                        'Unexpected role management fields.',
+                    ],
+                }
+            )
+
+        if 'enabled' not in data:
+            raise serializers.ValidationError(
+                {
+                    'enabled': 'This field is required.',
+                }
+            )
+
+        if not isinstance(data['enabled'], bool):
+            raise serializers.ValidationError(
+                {
+                    'enabled': 'A JSON boolean is required.',
+                }
+            )
+
+        return super().to_internal_value(data)
+
+
+class EmployeeViewerRoleResponseSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+
+    roles = serializers.ListField(
+        child=serializers.CharField(),
+        read_only=True,
+    )

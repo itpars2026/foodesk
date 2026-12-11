@@ -4,7 +4,7 @@ from rest_framework.permissions import BasePermission
 
 from typing import ClassVar
 
-from core.roles import EMPLOYEE_ROLE, VIEWER_ROLE
+from core.roles import EMPLOYEE_ROLE, HR_FOOD_ROLE, VIEWER_ROLE
 
 
 class IsCatalogReaderOrManager(BasePermission):
@@ -130,3 +130,27 @@ class IsMenuCategoryAuthorized(BasePermission):
             return True
 
         return False
+
+
+class CanModifyOwnReservations(BasePermission):
+    message = 'You do not have permission to modify reservations.'
+
+    def has_permission(self, request, view) -> bool:
+        user = request.user
+
+        if not user or not user.is_authenticated or not user.is_active:
+            return False
+
+        if request.method in ('GET', 'HEAD', 'OPTIONS'):
+            return True
+
+        if user.is_superuser:
+            return True
+
+        roles = set(
+            user.groups.filter(
+                name__in=(EMPLOYEE_ROLE, HR_FOOD_ROLE, VIEWER_ROLE),
+            ).values_list('name', flat=True),
+        )
+
+        return VIEWER_ROLE not in roles or EMPLOYEE_ROLE in roles or HR_FOOD_ROLE in roles

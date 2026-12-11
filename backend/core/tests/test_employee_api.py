@@ -2,7 +2,7 @@ from django.contrib.auth.models import Group, Permission
 from django.test import TestCase
 from django.urls import reverse
 
-from core.models import Building, CustomUser, Department
+from core.models import Building, CustomUser, Department, Profile
 from core.roles import HR_FOOD_ROLE
 from core.services import create_employee
 
@@ -189,3 +189,117 @@ class EmployeeAPITests(TestCase):
 
         employee.refresh_from_db()
         self.assertTrue(employee.is_active)
+
+
+class EmployeeManagementSecurityTests(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.manager = create_hr_food_user()
+
+        cls.employee = CustomUser.objects.create_user(
+            username='security-employee',
+        )
+
+        cls.admin = CustomUser.objects.create_user(
+            username='security-admin',
+            is_superuser=True,
+            is_staff=True,
+        )
+
+        cls.staff = CustomUser.objects.create_user(
+            username='security-staff',
+            is_staff=True,
+        )
+
+        cls.other_hr = CustomUser.objects.create_user(
+            username='security-hr',
+        )
+        cls.other_hr.groups.add(
+            Group.objects.get(name=HR_FOOD_ROLE),
+        )
+
+        cls.custom_operator = CustomUser.objects.create_user(
+            username='security-custom',
+        )
+
+        custom_group = Group.objects.create(
+            name='SecurityCustomOperator',
+        )
+        cls.custom_operator.groups.add(custom_group)
+
+        cls.direct_permission_user = CustomUser.objects.create_user(
+            username='security-direct-permission',
+        )
+
+        permission = Permission.objects.get(
+            content_type__app_label='core',
+            codename='change_customuser',
+        )
+
+        cls.direct_permission_user.user_permissions.add(permission)
+
+        for user in (
+            cls.manager,
+            cls.employee,
+            cls.admin,
+            cls.staff,
+            cls.other_hr,
+            cls.custom_operator,
+            cls.direct_permission_user,
+        ):
+            Profile.objects.get_or_create(
+                user=user,
+                defaults={'personnel_number': user.username},
+            )
+
+    def setUp(self):
+        self.client.force_login(self.manager)
+
+    def deactivate(self, user):
+        return self.client.patch(
+            reverse('employee-detail', kwargs={'pk': user.pk}),
+            {'is_active': False},
+            content_type='application/json',
+        )
+
+    def assert_deactivation_denied(self, user):
+        response = self.deactivate(user)
+        self.assertEqual(response.status_code, 403, response.content)
+        user.refresh_from_db()
+        self.assertTrue(user.is_active)
+
+    def test_hr_cannot_deactivate_superuser(self):
+        self.assert_deactivation_denied(self.admin)
+
+    def test_hr_cannot_deactivate_staff(self):
+        self.assert_deactivation_denied(self.staff)
+
+    def test_hr_cannot_deactivate_another_hr(self):
+        self.assert_deactivation_denied(self.other_hr)
+
+    def test_hr_cannot_deactivate_self(self):
+        self.assert_deactivation_denied(self.manager)
+
+    def test_hr_cannot_deactivate_custom_group_member(self):
+        self.assert_deactivation_denied(self.custom_operator)
+
+    def test_hr_cannot_deactivate_direct_permission_user(self):
+        self.assert_deactivation_denied(self.direct_permission_user)
+
+    def test_hr_can_deactivate_regular_user(self):
+        response = self.deactivate(self.employee)
+
+        self.assertEqual(response.status_code, 200, response.content)
+
+        self.employee.refresh_from_db()
+        self.assertFalse(self.employee.is_active)
+
+    def test_superuser_can_manage_protected_user(self):
+        self.client.force_login(self.admin)
+
+        response = self.deactivate(self.other_hr)
+
+        self.assertEqual(response.status_code, 200, response.content)
+
+        self.other_hr.refresh_from_db()
+        self.assertFalse(self.other_hr.is_active)
