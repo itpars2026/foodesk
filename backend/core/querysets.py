@@ -12,6 +12,14 @@ class CustomUserQuerySet(ActiveQuerySet):
     def with_profile(self):
         return self.select_related('profile')
 
+    def with_employee_details(self):
+        """Load employee organization details without per-row queries."""
+        return self.select_related(
+            'profile',
+            'profile__building',
+            'profile__department',
+        )
+
     def having_profile(self):
         return self.filter(profile__isnull=False)
 

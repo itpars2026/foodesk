@@ -17,8 +17,16 @@ from core.permissions import (
 from food.excel.exports.history import export_full_history
 from food.models import Reservation
 from food.selectors.holidays import weekly_holidays
-from food.selectors.menus import monthly_reservation_pricing, weekly_menus
-from food.selectors.reservations import user_reservations
+from food.selectors.menus import (
+    monthly_reservation_pricing,
+    weekly_menus,
+    weekly_reservation_windows,
+)
+from food.selectors.reservations import (
+    created_reservations_for_response,
+    user_reservation_history,
+    user_reservations,
+)
 from food.selectors.wallet import current_month_wallet
 from food.serializers import (
     ReservationBatchInputSerializer,
@@ -40,6 +48,8 @@ class ReservationViewSet(viewsets.ModelViewSet):
     serializer_class = ReservationSerializer
 
     def get_queryset(self):
+        if self.action in ('list', 'retrieve'):
+            return user_reservation_history(self.request.user)
         return user_reservations(self.request.user)
 
     def create(self, request, *args, **kwargs):
@@ -50,8 +60,12 @@ class ReservationViewSet(viewsets.ModelViewSet):
             input_serializer.validated_data['reservations'],
             cutoff_hour=settings.RESERVATION_CUTOFF_HOUR,
         )
+        response_reservations = created_reservations_for_response(
+            request.user,
+            reservations,
+        )
         return Response(
-            self.get_serializer(reservations, many=True).data,
+            self.get_serializer(response_reservations, many=True).data,
             status=status.HTTP_201_CREATED,
         )
 
@@ -117,8 +131,21 @@ class ReservationViewSet(viewsets.ModelViewSet):
         start_date = parse_date(request.query_params.get('start', ''))
         if start_date is None:
             raise ValidationError({'start': 'تاریخ شروع هفته با قالب YYYY-MM-DD الزامی است.'})
-        menus = weekly_menus(request.user, start_date)
-        return Response(WeeklyMenuSerializer(menus, many=True, context={'request': request}).data)
+        menus = list(weekly_menus(request.user, start_date))
+        windows = weekly_reservation_windows(
+            menus,
+            settings.RESERVATION_CUTOFF_HOUR,
+        )
+        return Response(
+            WeeklyMenuSerializer(
+                menus,
+                many=True,
+                context={
+                    'request': request,
+                    'weekly_reservation_windows': windows,
+                },
+            ).data
+        )
 
     @extend_schema(
         parameters=[MonthlyReservationPricingQuerySerializer],

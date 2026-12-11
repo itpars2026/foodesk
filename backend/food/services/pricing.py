@@ -17,6 +17,80 @@ from food.models import (
 from food.validators import MAX_PRICE
 
 
+class _BatchMonthlyPrices:
+    """Read prices for the menus and periods locked by one create operation."""
+
+    def __init__(self, menus, periods, rows):
+        period_ids = {period.pk for period in periods.values()}
+
+        food_ids = {menu.food_id for menu in menus.values()}
+        side_ids = set()
+        drink_ids = set()
+
+        for row in rows:
+            for singular, plural, model, ids in (
+                ('side', 'sides', Side, side_ids),
+                ('drink', 'drinks', Drink, drink_ids),
+            ):
+                product = row.get(singular)
+
+                if isinstance(product, model):
+                    ids.add(product.pk)
+                elif type(product) is int:
+                    ids.add(product)
+
+                entries = row.get(plural, ())
+
+                if not isinstance(entries, (list, tuple)):
+                    continue
+
+                for entry in entries:
+                    if not isinstance(entry, dict):
+                        continue
+
+                    product = entry.get(singular)
+
+                    if isinstance(product, model):
+                        ids.add(product.pk)
+
+        self.food_prices = {
+            (period_id, product_id): price
+            for period_id, product_id, price in FoodPrice.objects.filter(
+                period_id__in=period_ids,
+                food_id__in=food_ids,
+            ).values_list('period_id', 'food_id', 'total_price')
+        }
+
+        self.side_prices = {
+            (period_id, product_id): price
+            for period_id, product_id, price in SidePrice.objects.filter(
+                period_id__in=period_ids,
+                side_id__in=side_ids,
+            ).values_list('period_id', 'side_id', 'price')
+        }
+
+        self.drink_prices = {
+            (period_id, product_id): price
+            for period_id, product_id, price in DrinkPrice.objects.filter(
+                period_id__in=period_ids,
+                drink_id__in=drink_ids,
+            ).values_list('period_id', 'drink_id', 'price')
+        }
+
+        self.period_ids = period_ids
+        self.food_ids = food_ids
+        self.side_ids = side_ids
+        self.drink_ids = drink_ids
+
+    def covers(self, menu, period, side_ids, drink_ids):
+        return (
+            period.pk in self.period_ids
+            and menu.food_id in self.food_ids
+            and side_ids <= self.side_ids
+            and drink_ids <= self.drink_ids
+        )
+
+
 class ReservationPricing:
     """Resolve reservation prices and preserve historical snapshots."""
 
@@ -79,6 +153,7 @@ class ReservationPricing:
         *,
         side_selections: list[tuple[Side, int]],
         drink_selections: list[tuple[Drink, int]],
+        batch_prices: _BatchMonthlyPrices | None = None,
     ) -> tuple[
         dict[str, int],
         list[tuple[int, int, int]],
@@ -88,18 +163,6 @@ class ReservationPricing:
 
         if not period.is_locked or not (period.gregorian_start <= menu.date < period.gregorian_end_exclusive):
             raise ValidationError({'menu': 'دوره قیمت‌گذاری منو معتبر یا قفل‌شده نیست.'})
-
-        food_price = (
-            FoodPrice.objects.filter(
-                period=period,
-                food_id=menu.food_id,
-            )
-            .values_list('total_price', flat=True)
-            .first()
-        )
-
-        if food_price is None:
-            raise ValidationError({'menu': 'قیمت ماهانه غذای انتخاب‌شده تعریف نشده است.'})
 
         side_ids = {product.pk for product, _ in side_selections}
 
@@ -111,19 +174,56 @@ class ReservationPricing:
         if drink is not None:
             drink_ids.add(drink.pk)
 
-        side_prices = dict(
-            SidePrice.objects.filter(
-                period=period,
-                side_id__in=side_ids,
-            ).values_list('side_id', 'price')
+        use_batch_prices = batch_prices is not None and batch_prices.covers(
+            menu,
+            period,
+            side_ids,
+            drink_ids,
         )
 
-        drink_prices = dict(
-            DrinkPrice.objects.filter(
-                period=period,
-                drink_id__in=drink_ids,
-            ).values_list('drink_id', 'price')
-        )
+        if use_batch_prices:
+            food_price = batch_prices.food_prices.get(
+                (period.pk, menu.food_id),
+            )
+        else:
+            food_price = (
+                FoodPrice.objects.filter(
+                    period=period,
+                    food_id=menu.food_id,
+                )
+                .values_list('total_price', flat=True)
+                .first()
+            )
+
+        if food_price is None:
+            raise ValidationError({'menu': 'قیمت ماهانه غذای انتخاب‌شده تعریف نشده است.'})
+
+        if use_batch_prices:
+            side_prices = {
+                product_id: batch_prices.side_prices[(period.pk, product_id)]
+                for product_id in side_ids
+                if (period.pk, product_id) in batch_prices.side_prices
+            }
+
+            drink_prices = {
+                product_id: batch_prices.drink_prices[(period.pk, product_id)]
+                for product_id in drink_ids
+                if (period.pk, product_id) in batch_prices.drink_prices
+            }
+        else:
+            side_prices = dict(
+                SidePrice.objects.filter(
+                    period=period,
+                    side_id__in=side_ids,
+                ).values_list('side_id', 'price')
+            )
+
+            drink_prices = dict(
+                DrinkPrice.objects.filter(
+                    period=period,
+                    drink_id__in=drink_ids,
+                ).values_list('drink_id', 'price')
+            )
 
         if side_ids - side_prices.keys():
             raise ValidationError({'sides': 'قیمت ماهانه یک یا چند پیش‌غذا تعریف نشده است.'})
