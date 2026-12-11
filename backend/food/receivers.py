@@ -2,9 +2,11 @@ from django.db import transaction
 from django.db.models.signals import post_save
 from django.dispatch import receiver
 
-from food.jalali import format_jalali_date
+from common.jalali import format_jalali_date
 from food.models import Holiday
-from food.signals import holiday_changed
+from food.services.holiday_notifications import sync_holiday_notifications
+from food.signals import holiday_changed, holiday_deleted
+from food.validators import validate_holiday_notification_payload
 
 
 @receiver(
@@ -29,3 +31,20 @@ def emit_holiday_changed(sender, instance, using, **kwargs):
         )
 
     transaction.on_commit(publish_event, using=using)
+
+
+@receiver(holiday_changed, dispatch_uid='foodesk_food_holiday_changed_notification')
+def notify_holiday_changed(sender, holiday_id, date_label, description, **kwargs):
+    validate_holiday_notification_payload(
+        holiday_id=holiday_id,
+        date_label=date_label,
+    )
+    sync_holiday_notifications(holiday_id)
+
+
+@receiver(holiday_deleted, dispatch_uid='foodesk_food_holiday_deleted_notification')
+def notify_holiday_deleted(sender, holiday_id, date_label=None, **kwargs):
+    if not holiday_id:
+        return
+
+    sync_holiday_notifications(holiday_id)

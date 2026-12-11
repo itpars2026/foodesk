@@ -1,14 +1,15 @@
 from django.contrib import admin
 from django.contrib.auth.admin import UserAdmin
 
-from unfold.admin import ModelAdmin
 from unfold.forms import AdminPasswordChangeForm, UserChangeForm, UserCreationForm
 
-from core.models import CustomUser, Profile
+from common.admin.base import JalaliModelAdmin
+
+from ..models import CustomUser, Profile
 
 
 @admin.register(CustomUser)
-class CustomUserAdmin(UserAdmin, ModelAdmin):
+class CustomUserAdmin(UserAdmin, JalaliModelAdmin):
     form = UserChangeForm
     add_form = UserCreationForm
     change_password_form = AdminPasswordChangeForm
@@ -18,7 +19,7 @@ class CustomUserAdmin(UserAdmin, ModelAdmin):
 
 
 @admin.register(Profile)
-class ProfileAdmin(ModelAdmin):
+class ProfileAdmin(JalaliModelAdmin):
     list_display = (
         'personnel_number',
         'user',

@@ -1,12 +1,12 @@
 from django.contrib import admin
 
-from unfold.admin import ModelAdmin
+from common.admin.base import JalaliModelAdmin
 
-from core.models import SiteSettings
+from ..models import SiteSettings
 
 
 @admin.register(SiteSettings)
-class SiteSettingsAdmin(ModelAdmin):
+class SiteSettingsAdmin(JalaliModelAdmin):
     fields = (
         'site_name',
         'site_name_en',

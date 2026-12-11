@@ -1,11 +1,9 @@
 from django.db import connection, transaction
-from django.dispatch import receiver
 
+from common.jalali import format_jalali_date
 from core.notifications.system import deactivate_system_notification, publish_system_notification
-from food.jalali import format_jalali_date
-from food.models import Holiday
-from food.signals import holiday_changed, holiday_deleted
-from food.validators import validate_holiday_notification_payload
+
+from ..models import Holiday
 
 HOLIDAY_NOTIFICATION_LOCK_NAMESPACE = 460021
 
@@ -66,20 +64,3 @@ def sync_holiday_notifications(holiday_id: int) -> None:
         ),
         send_to_all=True,
     )
-
-
-@receiver(holiday_changed, dispatch_uid='foodesk_food_holiday_changed_notification')
-def notify_holiday_changed(sender, holiday_id, date_label, description, **kwargs):
-    validate_holiday_notification_payload(
-        holiday_id=holiday_id,
-        date_label=date_label,
-    )
-    sync_holiday_notifications(holiday_id)
-
-
-@receiver(holiday_deleted, dispatch_uid='foodesk_food_holiday_deleted_notification')
-def notify_holiday_deleted(sender, holiday_id, date_label=None, **kwargs):
-    if not holiday_id:
-        return
-
-    sync_holiday_notifications(holiday_id)

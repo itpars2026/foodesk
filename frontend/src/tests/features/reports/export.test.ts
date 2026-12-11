@@ -46,6 +46,7 @@ describe('Report Excel export', () => {
           {
             headers: {
               'Content-Type': excelType,
+              'Content-Disposition': 'attachment; filename="daily-report-14050901-14050916-1645.xlsx"',
             },
           },
         )
@@ -57,7 +58,8 @@ describe('Report Excel export', () => {
       new AbortController().signal,
     )
 
-    expect(result.size).toBe(4)
+    expect(result.blob.size).toBe(4)
+    expect(result.filename).toBe('daily-report-14050901-14050916-1645.xlsx')
     expect(calls).toBe(1)
   })
 
@@ -93,14 +95,16 @@ describe('Report Excel export', () => {
     )
   })
 
-  it('preserves the Persian export filename', () => {
-    expect(
-      reportExcelFilename(
-        new Date('2026-12-07T08:00:00Z'),
-      ),
-    ).toBe(
-      'food-daily-report-1405-09-16.xlsx',
-    )
+  it('uses the server filename without consulting the browser clock', () => {
+    expect(reportExcelFilename('attachment; filename="daily-report-14050914-14050917-1645.xlsx"'))
+      .toBe('daily-report-14050914-14050917-1645.xlsx')
+  })
+
+  it('uses a safe fixed fallback for missing or invalid headers', () => {
+    for (const header of [undefined, 'attachment; filename="../unsafe.xlsx"',
+      'attachment; filename="daily-report-14050914-14050917-2460.xlsx"']) {
+      expect(reportExcelFilename(header)).toBe('daily-report.xlsx')
+    }
   })
 
   it('does not send an already cancelled export', async () => {

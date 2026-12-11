@@ -1,12 +1,12 @@
 from django.contrib import admin
 
-from unfold.admin import ModelAdmin
+from common.admin.base import JalaliModelAdmin
 
-from core.models import Building, Department
+from ..models import Building, Department
 
 
 @admin.register(Building)
-class BuildingAdmin(ModelAdmin):
+class BuildingAdmin(JalaliModelAdmin):
     list_display = ('number', 'is_active')
     list_display_links = ('number',)
     list_filter = ('is_active',)
@@ -15,7 +15,7 @@ class BuildingAdmin(ModelAdmin):
 
 
 @admin.register(Department)
-class DepartmentAdmin(ModelAdmin):
+class DepartmentAdmin(JalaliModelAdmin):
     list_display = ('number', 'is_active')
     list_display_links = ('number',)
     list_filter = ('is_active',)

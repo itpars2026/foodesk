@@ -4,11 +4,8 @@ from django.utils import timezone
 
 from datetime import datetime, time, timedelta
 
+from common.datetime import local_now as _local_now
 from food.models import Holiday, Menu
-
-
-def _local_now():
-    return timezone.localtime(timezone.now(), timezone.get_default_timezone())
 
 
 def is_working_day(day) -> bool:

@@ -2,9 +2,8 @@ from django.test import SimpleTestCase
 
 from datetime import date
 
-from food.jalali import (
+from common.jalali import (
     format_jalali_date,
-    normalize_digits,
     parse_jalali_date,
 )
 
@@ -56,9 +55,3 @@ class JalaliConversionTests(SimpleTestCase):
         for value in invalid_dates:
             with self.subTest(value=value), self.assertRaises(ValueError):
                 parse_jalali_date(value)
-
-    def test_normalize_digits(self):
-        self.assertEqual(
-            normalize_digits('۱۴۰۵/٠٨/۱۹'),
-            '1405/08/19',
-        )

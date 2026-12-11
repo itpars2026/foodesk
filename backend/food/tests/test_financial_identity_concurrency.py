@@ -7,7 +7,7 @@ from datetime import timedelta
 from queue import Queue
 from time import monotonic, sleep
 
-from food.jalali import parse_jalali_date
+from common.jalali import parse_jalali_date
 from food.models import Food, Menu, MenuCategory, MenuStatus, Reservation, ReservationItem
 from food.tests import prepare_monthly_prices
 

@@ -2,10 +2,14 @@ from django.contrib import admin, messages
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 
-from core.forms import NotificationAdminForm
-from core.models import Notification, NotificationRecipient, NotificationRole
-from core.notifications.manual import deactivate_notification, publish_manual_notification
-from core.roles import ROLE_NAMES
+from common.admin.base import JalaliAdminMixin
+from common.admin.display import jalali_column
+from common.admin.filters import JalaliDateListFilter
+
+from ..forms import NotificationAdminForm
+from ..models import Notification, NotificationRecipient, NotificationRole
+from ..notifications.manual import deactivate_notification, publish_manual_notification
+from ..roles import ROLE_NAMES
 
 
 class NotificationRoleInline(admin.TabularInline):
@@ -20,7 +24,7 @@ class NotificationRoleInline(admin.TabularInline):
 
 
 @admin.register(Notification)
-class NotificationAdmin(admin.ModelAdmin):
+class NotificationAdmin(JalaliAdminMixin, admin.ModelAdmin):
     form = NotificationAdminForm
 
     list_display = (
@@ -29,9 +33,12 @@ class NotificationAdmin(admin.ModelAdmin):
         'source',
         'send_to_all',
         'is_active',
-        'starts_at',
-        'expires_at',
+        'jalali_starts_at',
+        'jalali_expires_at',
     )
+
+    jalali_starts_at = jalali_column(Notification, 'starts_at')
+    jalali_expires_at = jalali_column(Notification, 'expires_at')
 
     list_filter = (
         'notification_type',
@@ -123,15 +130,18 @@ class NotificationAdmin(admin.ModelAdmin):
 
 
 @admin.register(NotificationRecipient)
-class NotificationRecipientAdmin(admin.ModelAdmin):
+class NotificationRecipientAdmin(JalaliAdminMixin, admin.ModelAdmin):
     list_display = (
         'notification',
         'user',
-        'read_at',
-        'datetime_created',
+        'jalali_read_at',
+        'jalali_datetime_created',
     )
 
-    list_filter = ('read_at',)
+    jalali_read_at = jalali_column(NotificationRecipient, 'read_at')
+    jalali_datetime_created = jalali_column(NotificationRecipient, 'datetime_created')
+
+    list_filter = (('read_at', JalaliDateListFilter),)
 
     search_fields = (
         'notification__title',

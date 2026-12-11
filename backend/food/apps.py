@@ -7,4 +7,3 @@ class FoodConfig(AppConfig):
 
     def ready(self):
         from . import receivers  # noqa: F401
-        from .notifications import holidays  # noqa: F401

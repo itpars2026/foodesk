@@ -13,7 +13,7 @@ from openpyxl.utils import get_column_letter
 from common.excel.formatting import configure_sheet
 from common.excel.security import escape_formula
 from common.excel.workbook import workbook_response
-from food.jalali import format_jalali_date
+from common.jalali import format_jalali_date
 from food.models import Reservation
 from food.selectors.reservations import history_revision_queryset
 

@@ -1,39 +1,47 @@
 from django.contrib import admin
 
-from unfold.admin import ModelAdmin
 from unfold.contrib.filters.admin import AutocompleteSelectFilter
 
+from common.admin.base import JalaliModelAdmin
+from common.admin.display import jalali_column
+from common.admin.filters import JalaliDateListFilter
+from common.jalali import format_jalali_date
 from food.forms import DrinkAdminForm, FoodAdminForm, HolidayAdminForm, SideAdminForm
-from food.jalali import format_jalali_date
 from food.models import Drink, Food, Holiday, Menu, MenuCategory, Reservation, Side
 
 
 @admin.register(Food)
-class FoodAdmin(ModelAdmin):
-    list_display = ('name', 'price', 'container_price', 'total_price', 'datetime_modified')
+class FoodAdmin(JalaliModelAdmin):
+    list_display = ('name', 'price', 'container_price', 'total_price', 'jalali_datetime_modified')
+
+    jalali_datetime_modified = jalali_column(Food, 'datetime_modified')
     search_fields = ('name',)
     readonly_fields = ('total_price', 'datetime_created', 'datetime_modified')
     form = FoodAdminForm
 
 
 @admin.register(Side)
-class SideAdmin(ModelAdmin):
-    list_display = ('name', 'price', 'datetime_modified')
+class SideAdmin(JalaliModelAdmin):
+    list_display = ('name', 'price', 'jalali_datetime_modified')
+
+    jalali_datetime_modified = jalali_column(Side, 'datetime_modified')
     search_fields = ('name',)
     readonly_fields = ('datetime_created', 'datetime_modified')
     form = SideAdminForm
 
 
 @admin.register(Drink)
-class DrinkAdmin(ModelAdmin):
-    list_display = ('name', 'price', 'datetime_modified')
+class DrinkAdmin(JalaliModelAdmin):
+    list_display = ('name', 'price', 'jalali_datetime_modified')
+
+    jalali_datetime_modified = jalali_column(Drink, 'datetime_modified')
     search_fields = ('name',)
     readonly_fields = ('datetime_created', 'datetime_modified')
     form = DrinkAdminForm
 
 
 @admin.register(MenuCategory)
-class MenuCategoryAdmin(ModelAdmin):
+class MenuCategoryAdmin(JalaliModelAdmin):
     list_display = ('name', 'slug', 'sort_order', 'is_active')
     list_editable = ('sort_order', 'is_active')
     search_fields = ('name', 'slug')
@@ -41,47 +49,54 @@ class MenuCategoryAdmin(ModelAdmin):
 
 
 @admin.register(Menu)
-class MenuAdmin(ModelAdmin):
-    list_display = ('date', 'category', 'food', 'food_price', 'status', 'datetime_modified')
-    list_filter = ('category', 'status', 'date')
+class MenuAdmin(JalaliModelAdmin):
+    list_display = ('jalali_date', 'category', 'food', 'food_price', 'status', 'jalali_datetime_modified')
+
+    jalali_date = jalali_column(Menu, 'date')
+    jalali_datetime_modified = jalali_column(Menu, 'datetime_modified')
+    list_filter = ('category', 'status', ('date', JalaliDateListFilter))
     search_fields = ('food__name',)
     autocomplete_fields = ('food', 'category')
     readonly_fields = ('datetime_created', 'datetime_modified')
 
 
 @admin.register(Reservation)
-class ReservationAdmin(ModelAdmin):
+class ReservationAdmin(JalaliModelAdmin):
     list_display = (
         'id',
         'user',
         'menu',
         'menu_date',
         'status',
-        'datetime_created',
+        'jalali_datetime_created',
     )
+
+    jalali_datetime_created = jalali_column(Reservation, 'datetime_created')
 
     list_display_links = ('id', 'user')
 
     list_filter = (
         ('user', AutocompleteSelectFilter),
         'status',
-        'menu__date',
+        ('menu__date', JalaliDateListFilter),
     )
 
     search_fields = ('user__username',)
 
     ordering = ('-menu__date', '-id')
 
-    list_select_related = ('user', 'menu')
+    list_select_related = (
+        'user',
+        'menu__category',
+        'menu__food',
+    )
 
     readonly_fields = (
         'datetime_created',
         'datetime_modified',
     )
 
-    @admin.display(description='تاریخ غذا', ordering='menu__date')
-    def menu_date(self, obj):
-        return obj.menu.date
+    menu_date = jalali_column(Reservation, 'menu__date', description='تاریخ غذا')
 
     def has_add_permission(self, request):
         return False
@@ -94,7 +109,7 @@ class ReservationAdmin(ModelAdmin):
 
 
 @admin.register(Holiday)
-class HolidayAdmin(ModelAdmin):
+class HolidayAdmin(JalaliModelAdmin):
     form = HolidayAdminForm
 
     def has_delete_permission(self, request, obj=None):
@@ -106,8 +121,10 @@ class HolidayAdmin(ModelAdmin):
         'jalali_date',
         'description',
         'created_by',
-        'datetime_created',
+        'jalali_datetime_created',
     )
+
+    jalali_datetime_created = jalali_column(Holiday, 'datetime_created')
 
     search_fields = (
         'description',

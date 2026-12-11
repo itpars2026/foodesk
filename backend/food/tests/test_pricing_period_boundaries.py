@@ -6,7 +6,7 @@ from django.test import TestCase
 from datetime import date, timedelta
 from itertools import pairwise
 
-from core.services.subsidies import jalali_month_bounds
+from common.jalali import jalali_month_bounds
 from food.models import PricingPeriod
 from food.services.monthly_pricing import MonthlyPricingService
 

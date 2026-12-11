@@ -29,6 +29,36 @@
     return [values.year, values.month, values.day];
   }
 
+  function configuredToday(input) {
+    const timeZone = input.dataset.jalaliTimeZone;
+
+    if (!timeZone) {
+      throw new Error('Missing configured calendar time zone');
+    }
+
+    const gregorianFormatter = new Intl.DateTimeFormat(
+      'en-u-ca-gregory-nu-latn',
+      {
+        timeZone,
+        year: 'numeric',
+        month: 'numeric',
+        day: 'numeric',
+      }
+    );
+
+    const values = Object.fromEntries(
+      gregorianFormatter.formatToParts(new Date())
+        .filter(p => ['year', 'month', 'day'].includes(p.type))
+        .map(p => [p.type, Number(p.value)])
+    );
+
+    return new Date(Date.UTC(
+      values.year,
+      values.month - 1,
+      values.day
+    ));
+  }
+
   function pad(n) {
     return String(n).padStart(2, '0');
   }
@@ -173,10 +203,7 @@
 
     const selected = readInput(input.value);
     const selectedMs = selected?.getTime();
-    const today = new Date();
-    const todayMs = Date.UTC(
-      today.getFullYear(), today.getMonth(), today.getDate()
-    );
+    const todayMs = configuredToday(input).getTime();
 
     for (let day = 1; day <= count; day++) {
       const gregorian = new Date(first.getTime() + (day - 1) * dayMs);
@@ -212,7 +239,7 @@
     }
     close();
 
-    const initial = readInput(input.value) || new Date();
+    const initial = readInput(input.value) || configuredToday(input);
     const [year, month] = parts(initial);
 
     const popup = document.createElement('div');
