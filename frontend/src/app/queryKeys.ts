@@ -120,6 +120,13 @@ export const queryKeys = {
     categories: ['private', 'catalog', 'categories'] as const,
   },
 
+  employees: {
+    all: ['private', 'employees'] as const,
+    searchRoot: ['private', 'employees', 'search'] as const,
+    search: (query: string) =>
+      ['private', 'employees', 'search', query] as const,
+  },
+
   profile: {
     all: ['private', 'profile'] as const,
     details: ['private', 'profile', 'details'] as const,
