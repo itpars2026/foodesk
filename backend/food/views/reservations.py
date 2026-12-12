@@ -1,21 +1,24 @@
 from drf_spectacular.utils import extend_schema
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from django.conf import settings
+from django.db import transaction
 from django.http import Http404
 from django.utils.dateparse import parse_date
 
 from typing import ClassVar
 
+from core.models import CustomUser
 from core.permissions import (
     HasChangedInitialPassword,
 )
 from food.excel.exports.history import export_full_history
 from food.models import Reservation
+from food.permissions import CanModifyOwnReservations
 from food.selectors.holidays import weekly_holidays
 from food.selectors.menus import (
     monthly_reservation_pricing,
@@ -43,7 +46,11 @@ from food.services import create_reservations, revise_reservation
 
 class ReservationViewSet(viewsets.ModelViewSet):
     http_method_names: ClassVar[list] = ['get', 'post', 'patch', 'head', 'options']
-    permission_classes: ClassVar[list] = [IsAuthenticated, HasChangedInitialPassword]
+    permission_classes: ClassVar[list] = [
+        IsAuthenticated,
+        HasChangedInitialPassword,
+        CanModifyOwnReservations,
+    ]
     queryset = Reservation.objects.none()
     serializer_class = ReservationSerializer
 
@@ -52,16 +59,46 @@ class ReservationViewSet(viewsets.ModelViewSet):
             return user_reservation_history(self.request.user)
         return user_reservations(self.request.user)
 
+    @staticmethod
+    def _lock_authorized_user(request):
+        """Revalidate authorization inside the write transaction."""
+
+        authenticated_user = request.user
+
+        try:
+            user = CustomUser.objects.select_for_update(
+                no_key=True,
+            ).get(pk=authenticated_user.pk)
+
+        except CustomUser.DoesNotExist as exc:
+            raise PermissionDenied(
+                'Your authentication state has changed. Sign in again.',
+            ) from exc
+
+        if user.auth_version != authenticated_user.auth_version or user.password != authenticated_user.password:
+            raise PermissionDenied(
+                'Your authentication state has changed. Sign in again.',
+            )
+
+        if not CanModifyOwnReservations.can_modify(user):
+            raise PermissionDenied(
+                CanModifyOwnReservations.message,
+            )
+
+        return user
+
+    @transaction.atomic
     def create(self, request, *args, **kwargs):
+        user = self._lock_authorized_user(request)
         input_serializer = ReservationBatchInputSerializer(data=request.data)
         input_serializer.is_valid(raise_exception=True)
         reservations = create_reservations(
-            request.user,
+            user,
             input_serializer.validated_data['reservations'],
             cutoff_hour=settings.RESERVATION_CUTOFF_HOUR,
         )
         response_reservations = created_reservations_for_response(
-            request.user,
+            user,
             reservations,
         )
         return Response(
@@ -69,7 +106,9 @@ class ReservationViewSet(viewsets.ModelViewSet):
             status=status.HTTP_201_CREATED,
         )
 
+    @transaction.atomic
     def partial_update(self, request, *args, **kwargs):
+        self._lock_authorized_user(request)
         reservation = self.get_object()
         input_serializer = ReservationRevisionInputSerializer(data=request.data, partial=True)
         input_serializer.is_valid(raise_exception=True)
@@ -132,9 +171,15 @@ class ReservationViewSet(viewsets.ModelViewSet):
         if start_date is None:
             raise ValidationError({'start': 'تاریخ شروع هفته با قالب YYYY-MM-DD الزامی است.'})
         menus = list(weekly_menus(request.user, start_date))
-        windows = weekly_reservation_windows(
-            menus,
-            settings.RESERVATION_CUTOFF_HOUR,
+        can_modify = CanModifyOwnReservations.can_modify(request.user)
+
+        windows = (
+            weekly_reservation_windows(
+                menus,
+                settings.RESERVATION_CUTOFF_HOUR,
+            )
+            if can_modify
+            else {}
         )
         return Response(
             WeeklyMenuSerializer(
@@ -143,6 +188,7 @@ class ReservationViewSet(viewsets.ModelViewSet):
                 context={
                     'request': request,
                     'weekly_reservation_windows': windows,
+                    'can_modify_reservations': can_modify,
                 },
             ).data
         )
@@ -186,7 +232,9 @@ class ReservationViewSet(viewsets.ModelViewSet):
         )
 
     @action(detail=True, methods=['post'])
+    @transaction.atomic
     def cancel(self, request, pk=None):
+        self._lock_authorized_user(request)
         reservation = self.get_object()
         revise_reservation(
             reservation,

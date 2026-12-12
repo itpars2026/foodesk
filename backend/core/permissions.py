@@ -2,7 +2,7 @@ from rest_framework.permissions import BasePermission
 
 from typing import ClassVar
 
-from core.roles import HR_FOOD_ROLE, VIEWER_ROLE
+from core.roles import EMPLOYEE_ROLE, HR_FOOD_ROLE, VIEWER_ROLE
 
 
 class HasChangedInitialPassword(BasePermission):
@@ -18,9 +18,12 @@ class IsHRFoodOrSuperAdmin(BasePermission):
 
     EMPLOYEE_ACTION_PERMISSIONS: ClassVar[dict[str, str]] = {
         'list': 'core.view_customuser',
+        'search': 'core.view_customuser',
         'retrieve': 'core.view_customuser',
         'create': 'core.add_customuser',
         'partial_update': 'core.change_customuser',
+        'reset_password': 'core.change_customuser',
+        'viewer_role': 'core.change_customuser',
         'update': 'core.change_customuser',
     }
 
@@ -35,13 +38,58 @@ class IsHRFoodOrSuperAdmin(BasePermission):
 
         # Employee API: authorize each action by its Django permission.
         if getattr(view, 'basename', None) == 'employee':
-            required = self.EMPLOYEE_ACTION_PERMISSIONS.get(getattr(view, 'action', None))
-
-            return bool(required and user.has_perm(required))
+            return self.can_manage_employee_action(user, getattr(view, 'action', None))
 
         # Preserve existing behavior for other endpoints using this
         # permission class, including subsidy preferences.
         return user.groups.filter(name=HR_FOOD_ROLE).exists()
+
+    @classmethod
+    def can_manage_employee_action(cls, user, action, *, is_hr_food=None) -> bool:
+        if not user or not user.is_authenticated or not user.is_active:
+            return False
+
+        if user.is_superuser:
+            return True
+
+        required = cls.EMPLOYEE_ACTION_PERMISSIONS.get(action)
+
+        if action in ('reset_password', 'viewer_role'):
+            if is_hr_food is None:
+                is_hr_food = user.groups.filter(name=HR_FOOD_ROLE).exists()
+
+            if not is_hr_food:
+                return False
+
+        return bool(required and user.has_perm(required))
+
+    def has_object_permission(self, request, view, obj) -> bool:
+        if getattr(view, 'basename', None) != 'employee':
+            return True
+
+        if request.method in ('GET', 'HEAD', 'OPTIONS'):
+            return True
+
+        return self.can_modify_employee_target(request.user, obj)
+
+    @staticmethod
+    def can_modify_employee_target(user, obj, *, roles=None, has_direct_permissions=None) -> bool:
+        if user.is_superuser:
+            return True
+
+        if obj.pk == user.pk or obj.is_superuser or obj.is_staff:
+            return False
+
+        if has_direct_permissions is None:
+            has_direct_permissions = obj.user_permissions.exists()
+
+        if has_direct_permissions:
+            return False
+
+        if roles is None:
+            return not obj.groups.exclude(name__in=(EMPLOYEE_ROLE, VIEWER_ROLE)).exists()
+
+        return not (set(roles) - {EMPLOYEE_ROLE, VIEWER_ROLE})
 
 
 class IsHRFoodViewerOrSuperAdmin(BasePermission):

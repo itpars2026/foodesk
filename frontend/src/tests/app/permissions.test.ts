@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { User } from '@/api/types'
-import { canAccessCatalog, canSeeReport, isManager } from '@/app/permissions'
+import { canAccessCatalog, canModifyOwnReservations, canSeeReport, isManager } from '@/app/permissions'
 
 const baseUser: User = {
   id: 1,
@@ -165,5 +165,22 @@ describe('Menu category permissions', () => {
 
     expect(canAccessCatalog(user)).toBe(false)
     expect(isManager(user)).toBe(false)
+  })
+})
+
+
+describe('Own reservation permissions', () => {
+  it.each([
+    { title: 'Viewer only', overrides: { roles: ['Viewer'] }, allowed: false },
+    { title: 'Employee and Viewer', overrides: { roles: ['Employee', 'Viewer'] }, allowed: true },
+    { title: 'hrFood and Viewer', overrides: { roles: ['hrFood', 'Viewer'] }, allowed: true },
+    { title: 'Employee', overrides: { roles: ['Employee'] }, allowed: true },
+    { title: 'legacy user', overrides: { roles: [] }, allowed: true },
+    { title: 'custom role and Viewer', overrides: { roles: ['Custom', 'Viewer'] }, allowed: false },
+    { title: 'superuser', overrides: { roles: ['Viewer'], is_superuser: true }, allowed: true },
+    { title: 'inactive superuser', overrides: { is_active: false, is_superuser: true }, allowed: false },
+    { title: 'initial password', overrides: { must_change_password: true }, allowed: false },
+  ])('$title matches the backend reservation role policy', ({ overrides, allowed }) => {
+    expect(canModifyOwnReservations(makeUser(overrides))).toBe(allowed)
   })
 })

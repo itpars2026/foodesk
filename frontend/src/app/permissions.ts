@@ -42,3 +42,14 @@ export function canAccessCatalog(user: User): boolean {
     user.is_active && user.roles.includes('hrFood')
   )
 }
+
+// Presentation guard only; the reservation API remains authoritative.
+export function canModifyOwnReservations(user: User): boolean {
+  if (!user.is_active) return false
+  if (user.is_superuser) return true
+  if (user.must_change_password) return false
+
+  return !user.roles.includes('Viewer') ||
+    user.roles.includes('Employee') ||
+    user.roles.includes('hrFood')
+}

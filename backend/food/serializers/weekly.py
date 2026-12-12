@@ -86,6 +86,9 @@ class WeeklyMenuSerializer(serializers.ModelSerializer):
     def get_can_reserve(self, menu):
         from food.services import is_reservation_window_open
 
+        if not self.context.get('can_modify_reservations', True):
+            return False
+
         if 'weekly_reservation_windows' in self.context:
             return (
                 menu.pricing_status == 'ready'

@@ -8,6 +8,7 @@ import { server } from '@tests/support/server'
 import { addDays, dateToIso, getWeekStart } from '@/utils/date'
 import { renderWithQueryClient } from '@tests/support/queryClient'
 import WeekPage from '@/pages/WeekPage'
+import { reservationEmployee } from '@tests/support/users'
 
 const weekStart = getWeekStart(new Date())
 const firstWeek = dateToIso(weekStart)
@@ -88,7 +89,7 @@ describe('WeekPage loading and request safety', () => {
       }),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     expect(
       await screen.findByText('غذای هفته اول آزمایشی'),
@@ -148,7 +149,7 @@ describe('WeekPage loading and request safety', () => {
       ),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     expect(
       screen.getByRole('status', {
@@ -212,7 +213,7 @@ describe('WeekPage loading and request safety', () => {
       }),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     expect(
       await screen.findByText('غذای هفته اول'),

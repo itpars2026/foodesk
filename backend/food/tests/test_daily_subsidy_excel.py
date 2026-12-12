@@ -1,5 +1,6 @@
 """Regression tests for the monthly subsidy sheet in the daily Excel export."""
 
+from django.contrib.auth.models import Group
 from django.test import TestCase, override_settings
 
 from datetime import timedelta
@@ -10,6 +11,7 @@ import jdatetime
 from openpyxl import load_workbook
 
 from core.models import CustomUser, MonthlySubsidyPreference, Profile
+from core.roles import EMPLOYEE_ROLE, HR_FOOD_ROLE, VIEWER_ROLE
 from core.services.subsidies import subsidy_deadline
 from food.excel.exports.daily import export_daily_excel
 from food.models import Food, Menu, MenuCategory, Reservation, ReservationItem
@@ -198,3 +200,168 @@ class DailySubsidyExcelTests(TestCase):
         self.assertEqual(rows[4][1], '1405/09')
 
         workbook.close()
+
+    def subsidy_rows(self):
+        now = subsidy_deadline(1405, 10) + timedelta(seconds=1)
+        workbook = self.export_at(now)
+
+        try:
+            return list(workbook['وضعیت سوبسید'].values)[1:]
+        finally:
+            workbook.close()
+
+    def assign_roles(self, number, *roles):
+        user = self.employees[number][0]
+
+        user.groups.set(
+            Group.objects.filter(name__in=roles),
+        )
+
+    def test_viewer_without_orders_is_excluded(self):
+        self.assign_roles('0020', VIEWER_ROLE)
+
+        rows = self.subsidy_rows()
+
+        self.assertNotIn(20, {row[0] for row in rows})
+        self.assertEqual(len(rows), 4)
+
+    def test_employee_viewer_without_orders_is_included(self):
+        self.assign_roles(
+            '0020',
+            EMPLOYEE_ROLE,
+            VIEWER_ROLE,
+        )
+
+        rows = self.subsidy_rows()
+
+        self.assertIn(
+            (20, '1405/10', 'بدون سفارش'),
+            rows,
+        )
+        self.assertIn(
+            (20, '1405/09', 'بدون سفارش'),
+            rows,
+        )
+
+    def test_viewer_historical_order_is_preserved(self):
+        self.assign_roles('0010', VIEWER_ROLE)
+
+        rows = self.subsidy_rows()
+
+        self.assertIn(
+            (10, '1405/09', 'پرداخت آزاد'),
+            rows,
+        )
+        self.assertNotIn(
+            (10, '1405/10', 'بدون سفارش'),
+            rows,
+        )
+
+        self.assertEqual(
+            [row for row in rows if row[0] == 10],
+            [(10, '1405/09', 'پرداخت آزاد')],
+        )
+
+    def test_inactive_employee_historical_order_is_preserved(self):
+        self.assign_roles('0010', EMPLOYEE_ROLE)
+
+        user = self.employees['0010'][0]
+        user.is_active = False
+        user.save(update_fields=['is_active'])
+
+        rows = self.subsidy_rows()
+
+        self.assertEqual(
+            [row for row in rows if row[0] == 10],
+            [(10, '1405/09', 'پرداخت آزاد')],
+        )
+
+    def test_inactive_employee_without_orders_is_excluded(self):
+        self.assign_roles('0020', EMPLOYEE_ROLE)
+
+        user = self.employees['0020'][0]
+        user.is_active = False
+        user.save(update_fields=['is_active'])
+
+        rows = self.subsidy_rows()
+
+        self.assertNotIn(20, {row[0] for row in rows})
+
+    def test_hr_viewer_without_orders_is_included(self):
+        self.assign_roles(
+            '0020',
+            HR_FOOD_ROLE,
+            VIEWER_ROLE,
+        )
+
+        rows = self.subsidy_rows()
+
+        self.assertIn(
+            (20, '1405/10', 'بدون سفارش'),
+            rows,
+        )
+
+    def test_viewer_preference_without_order_does_not_extend_report(self):
+        self.assign_roles('0020', VIEWER_ROLE)
+
+        MonthlySubsidyPreference.objects.create(
+            profile=self.employees['0020'][1],
+            jalali_year=1405,
+            jalali_month=7,
+            receive_subsidy=False,
+        )
+
+        rows = self.subsidy_rows()
+
+        self.assertEqual(
+            {row[1] for row in rows},
+            {'1405/09', '1405/10'},
+        )
+
+        self.assertNotIn(20, {row[0] for row in rows})
+
+    def test_export_preserves_financial_and_subsidy_data(self):
+        self.assign_roles('0010', VIEWER_ROLE)
+
+        user = self.employees['0002'][0]
+        user.is_active = False
+        user.save(update_fields=['is_active'])
+
+        reservations_before = list(
+            Reservation.objects.order_by('pk').values(),
+        )
+
+        snapshots_before = list(
+            ReservationItem.objects.order_by('pk').values(),
+        )
+
+        preferences_before = list(
+            MonthlySubsidyPreference.objects.order_by('pk').values(),
+        )
+
+        rows = self.subsidy_rows()
+
+        self.assertIn(
+            (2, '1405/10', 'پرداخت آزاد'),
+            rows,
+        )
+
+        self.assertIn(
+            (10, '1405/09', 'پرداخت آزاد'),
+            rows,
+        )
+
+        self.assertEqual(
+            list(Reservation.objects.order_by('pk').values()),
+            reservations_before,
+        )
+
+        self.assertEqual(
+            list(ReservationItem.objects.order_by('pk').values()),
+            snapshots_before,
+        )
+
+        self.assertEqual(
+            list(MonthlySubsidyPreference.objects.order_by('pk').values()),
+            preferences_before,
+        )

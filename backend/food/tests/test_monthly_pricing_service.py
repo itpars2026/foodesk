@@ -2747,7 +2747,24 @@ class MonthlyPricingBootstrapTests(TestCase):
 
         executor = MigrationExecutor(connection)
 
-        self.historical_apps = executor.loader.project_state([('food', '0028_enforce_current_revision')]).apps
+        self.historical_apps = executor.loader.project_state(
+            [
+                ('food', '0028_enforce_current_revision'),
+                ('core', '0017_customuser_auth_version'),
+            ],
+        ).apps
+
+        historical_user = self.historical_apps.get_model(
+            'core',
+            'CustomUser',
+        )
+
+        auth_version_field = historical_user._meta.get_field(
+            'auth_version',
+        )
+
+        self.assertEqual(auth_version_field.default, 0)
+        self.assertFalse(auth_version_field.null)
 
     def run_bootstrap(self):
         from types import SimpleNamespace
@@ -3031,6 +3048,7 @@ class MonthlyPricingBootstrapTests(TestCase):
         self.assertFalse(actor.is_staff)
         self.assertFalse(actor.is_superuser)
         self.assertFalse(actor.has_usable_password())
+        self.assertEqual(actor.auth_version, 0)
         self.assertFalse(actor.groups.exists())
         self.assertFalse(actor.user_permissions.exists())
 

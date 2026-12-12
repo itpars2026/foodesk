@@ -3,10 +3,10 @@ import { useProfileDetailsForm } from '@/features/profile/hooks/useProfileDetail
 import { usePasswordChange } from '@/features/profile/hooks/usePasswordChange'
 import { useEmployeeCreation } from '@/features/profile/hooks/useEmployeeCreation'
 
-import { canCreateEmployee as hasEmployeeCreatePermission } from '@/app/permissions'
+import { hasPermission, canCreateEmployee as hasEmployeeCreatePermission } from '@/app/permissions'
 import { useState } from 'react'
 import { useProfileSubmissionGuard } from '@/features/profile/hooks/useProfileSubmissionGuard'
-import { KeyRound, UserRound, UserRoundPlus } from 'lucide-react'
+import { KeyRound, UserRound, UserRoundPlus, Users } from 'lucide-react'
 
 import ProfileDetailsForm from '@/features/profile/components/ProfileDetailsForm'
 import PasswordChangeForm from '@/features/profile/components/PasswordChangeForm'
@@ -15,6 +15,7 @@ import type { User } from '@/api/types'
 import { useBranding } from '@/app/branding'
 import SubsidyPreferencesPanel from '@/features/subsidy/components/SubsidyPreferencesPanel'
 import { getApiMessage } from '@/utils/errors'
+import LazyEmployeeManagementPanel from '@/features/employees/components/LazyEmployeeManagementPanel'
 
 export default function ProfilePage({ user }: { user: User }) {
   const guard = useProfileSubmissionGuard()
@@ -30,6 +31,7 @@ export default function ProfilePage({ user }: { user: User }) {
   const { features } = useBranding()
   const subsidyEnabled = features.monthly_subsidy_enabled
   const canCreateEmployee = hasEmployeeCreatePermission(user)
+  const canSearchEmployees = !user.must_change_password && hasPermission(user, 'core.view_customuser')
 
   const passwordForm = usePasswordChange(guard)
 
@@ -46,7 +48,7 @@ export default function ProfilePage({ user }: { user: User }) {
   const loadError = queryError ? getApiMessage(queryError) : ''
 
 
-  const [expandedSection, setExpandedSection] = useState<'details' | 'subsidy' | 'password' | 'create-employee' | null>(null)
+  const [expandedSection, setExpandedSection] = useState<'details' | 'subsidy' | 'password' | 'create-employee' | 'manage-employees' | null>(null)
 
 
 
@@ -140,6 +142,18 @@ export default function ProfilePage({ user }: { user: User }) {
           icon={<UserRoundPlus aria-hidden="true" size={18} />}
         >
           <EmployeeCreateForm form={employeeForm} options={options} />
+        </ProfileSection>
+      )}
+
+      {canSearchEmployees && (
+        <ProfileSection
+          id="manage-employees"
+          title="مدیریت کاربران"
+          expanded={expandedSection === 'manage-employees'}
+          onToggle={() => setExpandedSection((section) => section === 'manage-employees' ? null : 'manage-employees')}
+          icon={<Users aria-hidden="true" size={18} />}
+        >
+          <LazyEmployeeManagementPanel />
         </ProfileSection>
       )}
 

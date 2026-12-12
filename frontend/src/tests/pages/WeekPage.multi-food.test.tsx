@@ -9,6 +9,7 @@ import { monthlyPricingResponse } from '@tests/support/handlers'
 import { dateToIso, getWeekStart } from '@/utils/date'
 import { renderWithQueryClient } from '@tests/support/queryClient'
 import WeekPage from '@/pages/WeekPage'
+import { reservationEmployee } from '@tests/support/users'
 
 const date = dateToIso(getWeekStart(new Date()))
 
@@ -100,7 +101,7 @@ describe('WeekPage multiple main food reservations', () => {
       postCount += 1
     })
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', {
@@ -213,7 +214,7 @@ describe('WeekPage multiple main food reservations', () => {
       postCount += 1
     })
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', {
@@ -321,7 +322,7 @@ describe('WeekPage multiple main food reservations', () => {
       postCount += 1
     })
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', {
@@ -475,7 +476,7 @@ describe('WeekPage multiple main food reservations', () => {
         },
       )
 
-      renderWithQueryClient(<WeekPage />)
+      renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
       await user.click(
         await screen.findByRole('button', { name: 'انتخاب غذا' }),
@@ -554,7 +555,7 @@ describe('WeekPage multiple main food reservations', () => {
       },
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', { name: 'انتخاب غذا' }),

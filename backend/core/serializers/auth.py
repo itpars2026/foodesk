@@ -61,7 +61,9 @@ class ChangePasswordSerializer(serializers.Serializer):
     )
 
     def validate(self, attrs):
-        user = self.context['request'].user
+        user = self.context.get('locked_user')
+        if user is None:
+            user = self.context['request'].user
         if not user.check_password(attrs['old_password']):
             raise serializers.ValidationError({'old_password': 'The current password is incorrect.'})
         if attrs['new_password'] != attrs['new_password_confirm']:

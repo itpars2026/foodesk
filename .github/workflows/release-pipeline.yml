@@ -453,16 +453,15 @@ jobs:
             echo "- Pending migrations: $COUNT"
           } >> "$GITHUB_STEP_SUMMARY"
 
-  migration_approval:
-    name: Approve production migrations
+  production_approval:
+    name: Approve Production Release
     needs: production_preflight
     if: >-
       vars.ENABLE_AUTOMATED_RELEASE_PIPELINE == 'true' &&
       vars.ENABLE_AUTOMATED_PRODUCTION == 'true' &&
-      needs.production_preflight.result == 'success' &&
-      needs.production_preflight.outputs.pending_count != '0'
+      needs.production_preflight.result == 'success'
     runs-on: ubuntu-24.04
-    environment: production-migrations
+    environment: production
     timeout-minutes: 5
 
     permissions:
@@ -485,11 +484,11 @@ jobs:
           echo "sha=$TARGET_SHA" >> "$GITHUB_OUTPUT"
 
   production:
-    name: Automated Production Deployment
+    name: Deploy Approved Production Release
     needs:
       - staging
       - production_preflight
-      - migration_approval
+      - production_approval
 
     if: >-
       always() &&
@@ -498,17 +497,8 @@ jobs:
       vars.ENABLE_AUTOMATED_PRODUCTION == 'true' &&
       needs.staging.result == 'success' &&
       needs.production_preflight.result == 'success' &&
-      (
-        (
-          needs.production_preflight.outputs.pending_count == '0' &&
-          needs.migration_approval.result == 'skipped'
-        ) ||
-        (
-          needs.production_preflight.outputs.pending_count != '0' &&
-          needs.migration_approval.result == 'success' &&
-          needs.migration_approval.outputs.approved_sha == github.event.workflow_run.head_sha
-        )
-      )
+      needs.production_approval.result == 'success' &&
+      needs.production_approval.outputs.approved_sha == github.event.workflow_run.head_sha
 
     runs-on: ubuntu-24.04
     environment: production-automatic
@@ -599,18 +589,14 @@ jobs:
         env:
           VPS_USER: ${{ secrets.VPS_USER }}
           TARGET_SHA: ${{ github.event.workflow_run.head_sha }}
-          APPROVED_SHA: ${{ needs.migration_approval.outputs.approved_sha }}
+          APPROVED_SHA: ${{ needs.production_approval.outputs.approved_sha }}
         run: |
           set -Eeuo pipefail
 
           [[ "$TARGET_SHA" =~ ^[0-9a-f]{40}$ ]]
           test -n "$VPS_USER"
 
-          APPROVED_SHA="${APPROVED_SHA:-none}"
-
-          if [[ "$APPROVED_SHA" != none ]]; then
-            test "$APPROVED_SHA" = "$TARGET_SHA"
-          fi
+          test "$APPROVED_SHA" = "$TARGET_SHA"
 
           ssh \
             -i "$HOME/.ssh/foodesk_key" \
@@ -674,31 +660,28 @@ jobs:
           bash scripts/release/verify-deployed.sh staging "$SHA" </dev/null
 
 
-          if [[ "$APPROVED_SHA" != none ]]; then
-            echo "=== VERIFY MIGRATION APPROVAL PROTECTION ==="
+          test "$APPROVED_SHA" = "$SHA"
+          echo "=== VERIFY PRODUCTION APPROVAL PROTECTION ==="
 
-            gh api \
-              "repos/$REPO/environments/production-migrations" |
-              jq -e '
-                [
-                  .protection_rules[]? |
-                  select(.type == "required_reviewers")
-                ] |
+          gh api \
+            "repos/$REPO/environments/production" |
+            jq -e '
+              .can_admins_bypass == false and
+              ([.protection_rules[]? |
+                select(.type == "required_reviewers")] |
                 length == 1 and
-                any(.[].reviewers[];
-                    .reviewer.id == 356644065)
-              ' > /dev/null
+                any(.[].reviewers[]; .reviewer.id == 356644065))
+            ' > /dev/null
 
-            gh api \
-              "repos/$REPO/environments/production-migrations/deployment-branch-policies" |
-              jq -e '
-                .total_count == 1 and
-                .branch_policies[0].name == "main" and
-                .branch_policies[0].type == "branch"
-              ' > /dev/null
+          gh api \
+            "repos/$REPO/environments/production/deployment-branch-policies" |
+            jq -e '
+              .total_count == 1 and
+              .branch_policies[0].name == "main" and
+              .branch_policies[0].type == "branch"
+            ' > /dev/null
 
-            echo "MIGRATION_APPROVAL_PROTECTION=VERIFIED"
-          fi
+          echo "PRODUCTION_APPROVAL_PROTECTION=VERIFIED"
 
           echo "=== DEPLOY PRODUCTION ==="
 

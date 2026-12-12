@@ -1,3 +1,5 @@
+from django.db.models import Q
+
 from collections import defaultdict
 
 import jdatetime
@@ -5,6 +7,7 @@ import jdatetime
 from common.datetime import local_now
 from common.jalali import jalali_month_bounds, jalali_month_index
 from core.models import MonthlySubsidyPreference, Profile
+from core.roles import EMPLOYEE_ROLE, HR_FOOD_ROLE, VIEWER_ROLE
 from core.services.subsidies import subsidy_deadline
 from food.excel.exports.daily_helpers import excel_personnel_number, format_sheet, key_sort
 from food.models import Reservation
@@ -24,20 +27,35 @@ def _latest_locked_month():
 
 
 def _employees():
-    employees = list(
-        Profile.objects.filter(
+    profiles = Profile.objects.filter(user__is_superuser=False)
+
+    regular_user_ids = set(
+        profiles.filter(
             user__is_active=True,
-            user__is_superuser=False,
-        ).values_list('pk', 'personnel_number', 'user_id')
+        )
+        .exclude(
+            Q(user__groups__name=VIEWER_ROLE) & ~Q(user__groups__name__in=(EMPLOYEE_ROLE, HR_FOOD_ROLE)),
+        )
+        .values_list('user_id', flat=True)
+        .distinct(),
+    )
+
+    employees = list(
+        profiles.values_list(
+            'pk',
+            'personnel_number',
+            'user_id',
+        ),
     )
     employees.sort(key=lambda row: key_sort(row[1]))
 
     profile_ids = [profile_id for profile_id, _, _ in employees]
     user_ids = [user_id for _, _, user_id in employees]
-    return employees, profile_ids, user_ids
+
+    return employees, profile_ids, user_ids, regular_user_ids
 
 
-def _preferences(profile_ids, latest_year, latest_index):
+def _preferences(profile_ids, latest_year, latest_index, eligible_profiles):
     preferences = {}
     historical_months = set()
 
@@ -57,7 +75,8 @@ def _preferences(profile_ids, latest_year, latest_index):
         index = jalali_month_index(year, month)
         if index <= latest_index:
             preferences[(profile_id, year, month)] = enabled
-            historical_months.add(index)
+            if profile_id in eligible_profiles:
+                historical_months.add(index)
     return preferences, historical_months
 
 
@@ -88,7 +107,7 @@ def _ordered_users(user_ids, latest_day, historical_months):
     return ordered_users_by_month
 
 
-def _write_rows(subsidy_sheet, latest_index, employees, data):
+def _write_rows(subsidy_sheet, latest_index, employees, data, regular_user_ids):
     preferences, historical_months, ordered_users_by_month = data
     if historical_months:
         first_index = min(historical_months)
@@ -100,6 +119,9 @@ def _write_rows(subsidy_sheet, latest_index, employees, data):
             ordered_user_ids = ordered_users_by_month.get((year, month), set())
 
             for profile_id, personnel, user_id in employees:
+                if user_id not in regular_user_ids and user_id not in ordered_user_ids:
+                    continue
+
                 if user_id not in ordered_user_ids:
                     status = 'بدون سفارش'
                 elif preferences.get((profile_id, year, month), True):
@@ -133,9 +155,16 @@ def write_subsidy_sheet(workbook):
     latest_index = jalali_month_index(latest_year, latest_month)
     _, latest_day = jalali_month_bounds(latest_year, latest_month)
 
-    employees, profile_ids, user_ids = _employees()
+    employees, profile_ids, user_ids, regular_user_ids = _employees()
 
-    preferences, historical_months = _preferences(profile_ids, latest_year, latest_index)
+    eligible_profiles = {profile_id for profile_id, _, user_id in employees if user_id in regular_user_ids}
+
+    preferences, historical_months = _preferences(
+        profile_ids,
+        latest_year,
+        latest_index,
+        eligible_profiles,
+    )
 
     ordered_users_by_month = _ordered_users(user_ids, latest_day, historical_months)
 
@@ -144,6 +173,7 @@ def write_subsidy_sheet(workbook):
         latest_index,
         employees,
         (preferences, historical_months, ordered_users_by_month),
+        regular_user_ids,
     )
 
     format_sheet(subsidy_sheet, text_columns=(2,))

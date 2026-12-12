@@ -8,6 +8,7 @@ import { server } from '@tests/support/server'
 import { addDays, dateToIso, getWeekStart } from '@/utils/date'
 import { renderWithQueryClient } from '@tests/support/queryClient'
 import WeekPage from '@/pages/WeekPage'
+import { reservationEmployee } from '@tests/support/users'
 
 describe('WeekPage organizational holidays', () => {
   it('shows a holiday without a menu in every category', async () => {
@@ -33,7 +34,7 @@ describe('WeekPage organizational holidays', () => {
       http.get('*/api/v1/drinks', () => HttpResponse.json([])),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     expect(
       await screen.findByText('تعطیلی سازمان — در این روز غذا توزیع نمی‌شود.')
@@ -79,7 +80,7 @@ describe('WeekPage organizational holidays', () => {
       http.get('*/api/v1/drinks', () => HttpResponse.json([])),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await waitFor(() => {
       expect(holidayRequests).toBe(1)
