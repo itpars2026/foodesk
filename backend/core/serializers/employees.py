@@ -1,8 +1,11 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 
 from core.models import CustomUser
+from core.permissions import IsHRFoodOrSuperAdmin
+from core.roles import EMPLOYEE_ROLE, VIEWER_ROLE
 from core.serializers.common import convert_validation_error
 from core.services import create_employee, update_employee
 
@@ -84,15 +87,75 @@ class EmployeeSearchQuerySerializer(serializers.Serializer):
     )
 
 
+class EmployeeCapabilitiesSerializer(serializers.Serializer):
+    can_edit = serializers.BooleanField(read_only=True)
+    can_reset_password = serializers.BooleanField(read_only=True)
+    can_manage_viewer_role = serializers.BooleanField(read_only=True)
+
+
 class EmployeeSearchSerializer(EmployeeSerializer):
     roles = serializers.SerializerMethodField()
+    capabilities = serializers.SerializerMethodField()
 
     class Meta(EmployeeSerializer.Meta):
-        fields = (*EmployeeSerializer.Meta.fields, 'roles')
+        fields = (*EmployeeSerializer.Meta.fields, 'roles', 'capabilities')
         read_only_fields = fields
 
     def get_roles(self, obj) -> list[str]:
         return sorted(group.name for group in obj.groups.all())
+
+    @extend_schema_field(EmployeeCapabilitiesSerializer)
+    def get_capabilities(self, obj):
+        actions = self.context.get('employee_actions')
+        request = self.context.get('request')
+
+        if not actions or request is None:
+            return {
+                'can_edit': False,
+                'can_reset_password': False,
+                'can_manage_viewer_role': False,
+            }
+
+        user = request.user
+        roles = set(self.get_roles(obj))
+        has_direct_permissions = getattr(obj, 'has_direct_employee_permissions', True)
+
+        target_allowed = IsHRFoodOrSuperAdmin.can_modify_employee_target(
+            user,
+            obj,
+            roles=roles,
+            has_direct_permissions=has_direct_permissions,
+        )
+        other_user = user.pk != obj.pk
+
+        regular_employee = (
+            EMPLOYEE_ROLE in roles
+            and not (roles - {EMPLOYEE_ROLE, VIEWER_ROLE})
+            and not obj.is_staff
+            and not obj.is_superuser
+            and not has_direct_permissions
+        )
+
+        return {
+            'can_edit': actions['partial_update'] and target_allowed,
+            'can_reset_password': actions['reset_password'] and target_allowed and other_user,
+            'can_manage_viewer_role': (actions['viewer_role'] and target_allowed and other_user and regular_employee),
+        }
+
+
+class EmployeeSearchPageSerializer(serializers.Serializer):
+    next = serializers.URLField(
+        read_only=True,
+        allow_null=True,
+    )
+    previous = serializers.URLField(
+        read_only=True,
+        allow_null=True,
+    )
+    results = EmployeeSearchSerializer(
+        many=True,
+        read_only=True,
+    )
 
 
 class EmployeePasswordResetSerializer(serializers.Serializer):

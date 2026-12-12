@@ -1,5 +1,6 @@
 from drf_spectacular.openapi import AutoSchema
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied
@@ -10,6 +11,7 @@ from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
+from django.db.models import Exists, OuterRef
 from django.views.decorators.debug import sensitive_variables
 
 from typing import ClassVar
@@ -17,6 +19,7 @@ from typing import ClassVar
 from core.models import CustomUser
 from core.paginations import EmployeeSearchPagination
 from core.permissions import HasChangedInitialPassword, IsHRFoodOrSuperAdmin
+from core.roles import HR_FOOD_ROLE
 from core.serializers import (
     EmployeeCreateSerializer,
     EmployeeSerializer,
@@ -25,6 +28,7 @@ from core.serializers import (
 from core.serializers.common import convert_validation_error
 from core.serializers.employees import (
     EmployeePasswordResetSerializer,
+    EmployeeSearchPageSerializer,
     EmployeeSearchQuerySerializer,
     EmployeeSearchSerializer,
     EmployeeViewerRoleResponseSerializer,
@@ -118,6 +122,29 @@ class EmployeeViewSet(
                 change_message='Employee management: ' + ', '.join(changed_fields),
             )
 
+    @extend_schema(
+        parameters=[
+            EmployeeSearchQuerySerializer,
+            OpenApiParameter(
+                name='cursor',
+                type=OpenApiTypes.STR,
+                required=False,
+                description='Opaque pagination cursor.',
+            ),
+            OpenApiParameter(
+                name='limit',
+                type={
+                    'type': 'integer',
+                    'minimum': 1,
+                    'maximum': 100,
+                    'default': 20,
+                },
+                required=False,
+                description='Number of employees per page.',
+            ),
+        ],
+        responses={200: EmployeeSearchPageSerializer},
+    )
     @action(
         detail=False,
         methods=['get'],
@@ -130,10 +157,30 @@ class EmployeeViewSet(
         )
         params.is_valid(raise_exception=True)
 
-        queryset = self.get_queryset().search_employees(params.validated_data['q']).with_roles()
+        queryset = (
+            self.get_queryset()
+            .search_employees(params.validated_data['q'])
+            .with_roles()
+            .annotate(
+                has_direct_employee_permissions=Exists(
+                    CustomUser.objects.filter(pk=OuterRef('pk'), user_permissions__isnull=False),
+                ),
+            )
+        )
+
+        user = request.user
+        is_hr_food = not user.is_superuser and user.groups.filter(name=HR_FOOD_ROLE).exists()
+        actions = {
+            action: IsHRFoodOrSuperAdmin.can_manage_employee_action(user, action, is_hr_food=is_hr_food)
+            for action in ('partial_update', 'reset_password', 'viewer_role')
+        }
 
         page = self.paginate_queryset(queryset)
-        serializer = self.get_serializer(page, many=True)
+        serializer = self.get_serializer(
+            page,
+            many=True,
+            context={**self.get_serializer_context(), 'employee_actions': actions},
+        )
 
         return self.get_paginated_response(serializer.data)
 

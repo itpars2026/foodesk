@@ -1,4 +1,4 @@
-from django.contrib.auth.models import Group
+from django.contrib.auth.models import Group, Permission
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
@@ -350,3 +350,78 @@ class EmployeeSearchTests(TestCase):
         )
 
         self.assert_no_count_or_offset(large)
+
+    def capabilities(self, user):
+        row = self.search(q=user.username)['results'][0]
+        self.assertEqual(row['id'], user.pk)
+        return row['capabilities']
+
+    def assert_capabilities(self, user, *, edit=False, reset=False, viewer=False):
+        self.assertEqual(
+            self.capabilities(user),
+            {
+                'can_edit': edit,
+                'can_reset_password': reset,
+                'can_manage_viewer_role': viewer,
+            },
+        )
+
+    def test_search_capabilities_regular_and_inactive_employee(self):
+        for employee in (self.employee, self.inactive_employee):
+            with self.subTest(employee=employee.pk):
+                self.assert_capabilities(employee, edit=True, reset=True, viewer=True)
+
+    def test_search_capabilities_viewer_only(self):
+        self.employee.groups.set([self.viewer_role])
+        self.assert_capabilities(self.employee, edit=True, reset=True)
+
+    def test_search_capabilities_self(self):
+        self.assert_capabilities(self.manager)
+
+    def test_search_capabilities_staff_and_superuser(self):
+        self.employee.is_staff = True
+        self.employee.save(update_fields=['is_staff'])
+        self.assert_capabilities(self.employee)
+
+        self.inactive_employee.is_superuser = True
+        self.inactive_employee.save(update_fields=['is_superuser'])
+        self.assert_capabilities(self.inactive_employee)
+
+    def test_search_capabilities_custom_group_target(self):
+        self.employee.groups.add(Group.objects.create(name='CustomRole'))
+        self.assert_capabilities(self.employee)
+
+    def test_search_capabilities_direct_permission_target(self):
+        permission = Permission.objects.get(content_type__app_label='core', codename='view_customuser')
+        self.employee.user_permissions.add(permission)
+        self.assert_capabilities(self.employee)
+
+    def test_search_capabilities_read_only_actor(self):
+        actor = self.create_user('search-reader', 'Search', 'Reader')
+        actor.user_permissions.add(
+            Permission.objects.get(content_type__app_label='core', codename='view_customuser'),
+        )
+        self.client.force_login(actor)
+        self.assert_capabilities(self.employee)
+
+    def test_search_capabilities_custom_editor_cannot_reset_or_manage_viewer(self):
+        actor = self.create_user('search-editor', 'Search', 'Editor')
+        actor.user_permissions.add(
+            *Permission.objects.filter(
+                content_type__app_label='core',
+                codename__in=('view_customuser', 'change_customuser'),
+            ),
+        )
+        self.client.force_login(actor)
+        self.assert_capabilities(self.employee, edit=True)
+
+    def test_search_capabilities_superuser_matches_target_restrictions(self):
+        actor = self.create_user('search-superuser', 'Search', 'Superuser')
+        actor.is_staff = True
+        actor.is_superuser = True
+        actor.save(update_fields=['is_staff', 'is_superuser'])
+        self.client.force_login(actor)
+
+        self.assert_capabilities(self.employee, edit=True, reset=True, viewer=True)
+        self.assert_capabilities(self.manager, edit=True, reset=True)
+        self.assert_capabilities(actor, edit=True)
