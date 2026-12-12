@@ -188,3 +188,47 @@ class EmployeeEditingTests(TestCase):
                 action_flag=CHANGE,
             ).exists(),
         )
+
+    def test_superuser_cannot_deactivate_self(self):
+        admin = CustomUser.objects.create_user(
+            username='self-edit-admin',
+            is_superuser=True,
+            is_staff=True,
+            first_name='Original',
+        )
+        self.client.force_login(admin)
+        version = admin.auth_version
+        response = self.client.patch(
+            reverse('employee-detail', kwargs={'pk': admin.pk}),
+            {'is_active': False, 'first_name': 'Rejected'},
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 403)
+        admin.refresh_from_db()
+        self.assertTrue(admin.is_active)
+        self.assertEqual(admin.first_name, 'Original')
+        self.assertEqual(admin.auth_version, version)
+        self.assertFalse(
+            LogEntry.objects.filter(
+                content_type=ContentType.objects.get_for_model(CustomUser),
+                object_id=str(admin.pk),
+                action_flag=CHANGE,
+            ).exists(),
+        )
+
+    def test_superuser_can_edit_self_without_deactivation(self):
+        admin = CustomUser.objects.create_user(
+            username='self-edit-allowed',
+            is_superuser=True,
+            is_staff=True,
+        )
+        self.client.force_login(admin)
+        response = self.client.patch(
+            reverse('employee-detail', kwargs={'pk': admin.pk}),
+            {'first_name': 'Updated', 'is_active': True},
+            content_type='application/json',
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        admin.refresh_from_db()
+        self.assertTrue(admin.is_active)
+        self.assertEqual(admin.first_name, 'Updated')

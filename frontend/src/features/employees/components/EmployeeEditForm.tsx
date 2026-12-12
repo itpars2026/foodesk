@@ -12,8 +12,9 @@ function optionValue(number: string, options: ProfileOption[]) {
 
 const inputClass = 'min-h-12 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink lg:min-h-10 disabled:opacity-60'
 
-export default function EmployeeEditForm({ employee, busy, onSave }: {
+export default function EmployeeEditForm({ employee, isSelf, busy, onSave }: {
   employee: EmployeeSearchResult
+  isSelf: boolean
   busy: boolean
   onSave: (payload: EmployeeUpdate) => Promise<void>
 }) {
@@ -31,7 +32,7 @@ export default function EmployeeEditForm({ employee, busy, onSave }: {
   if (lastName.trim() !== employee.last_name) payload.last_name = lastName.trim()
   if (building !== (employee.building_number ?? '')) payload.building_number = building
   if (department !== (employee.department_number ?? '')) payload.department_number = department
-  const statusChanged = active !== employee.is_active
+  const statusChanged = !isSelf && active !== employee.is_active
   if (statusChanged) payload.is_active = active
   const validOptions = (payload.building_number === undefined || buildings.some(option => option.number === building)) &&
     (payload.department_number === undefined || departments.some(option => option.number === department))
@@ -70,11 +71,12 @@ export default function EmployeeEditForm({ employee, busy, onSave }: {
       {options.isFetching && <p role="status" className="text-muted">در حال دریافت ساختمان‌ها و دپارتمان‌ها…</p>}
       {options.isError && <div><p role="alert" className="text-negative">دریافت ساختمان‌ها و دپارتمان‌ها ناموفق بود.</p><button type="button" disabled={disabled} onClick={() => void options.refetch()}>دریافت مجدد گزینه‌ها</button></div>}
       <label className="flex flex-col gap-2">وضعیت جدید حساب
-        <select className={inputClass} value={active ? 'active' : 'inactive'} disabled={disabled} onChange={event => { setActive(event.target.value === 'active'); setConfirmed(false) }}>
+        <select className={inputClass} value={(isSelf ? employee.is_active : active) ? 'active' : 'inactive'} disabled={disabled || isSelf} onChange={event => { setActive(event.target.value === 'active'); setConfirmed(false) }}>
           <option value="active">فعال</option>
           <option value="inactive">غیرفعال</option>
         </select>
       </label>
+      {isSelf && <p className="text-muted">امکان غیرفعال کردن حساب خودتان وجود ندارد.</p>}
       {statusChanged && <div className="rounded-lg border border-line p-3">
         <p>{active ? 'با فعال‌سازی، کاربر دوباره امکان ورود خواهد داشت.' : 'با غیرفعال‌سازی، امکان ورود کاربر قطع می‌شود؛ رزروهای گذشته و آینده حفظ می‌شوند.'}</p>
         <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={confirmed} disabled={disabled} onChange={event => setConfirmed(event.target.checked)} /> تغییر وضعیت حساب را تأیید می‌کنم</label>

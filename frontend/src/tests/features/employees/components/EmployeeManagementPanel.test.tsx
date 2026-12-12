@@ -33,7 +33,7 @@ describe('employee management panel', () => {
       requests.push(new URL(request.url).searchParams.get('q') ?? '')
       return HttpResponse.json({ next: null, previous: null, results: [employee] })
     }))
-    renderWithQueryClient(<EmployeeManagementPanel />)
+    renderWithQueryClient(<EmployeeManagementPanel currentUserId={actor.id} />)
     expect(requests).toEqual([])
     const user = userEvent.setup()
     await user.type(screen.getByRole('textbox', { name: 'جست‌وجوی کاربران' }), 'علی')
@@ -53,7 +53,7 @@ describe('employee management panel', () => {
         next: null, previous: null, results: [{ ...employee, id: 3, personnel_number: '1003' }],
       } : { next: '/api/v1/employees/search?cursor=abc', previous: null, results: [employee] })
     }))
-    renderWithQueryClient(<EmployeeManagementPanel />)
+    renderWithQueryClient(<EmployeeManagementPanel currentUserId={actor.id} />)
     const user = userEvent.setup()
     await user.type(screen.getByRole('textbox', { name: 'جست‌وجوی کاربران' }), 'علی')
     await user.click(await screen.findByRole('button', { name: 'نمایش کاربران بیشتر' }))
@@ -84,7 +84,7 @@ describe('employee management panel', () => {
 
 const editableEmployee = { ...employee, capabilities: { ...employee.capabilities, can_edit: true } }
 
-async function openEditableEmployee(initial = editableEmployee, reject = false) {
+async function openEditableEmployee(initial = editableEmployee, reject = false, currentUserId = actor.id) {
   let current = initial
   const writes: unknown[] = []
   server.use(
@@ -98,7 +98,7 @@ async function openEditableEmployee(initial = editableEmployee, reject = false) 
       return HttpResponse.json(current)
     }),
   )
-  renderWithQueryClient(<EmployeeManagementPanel />)
+  renderWithQueryClient(<EmployeeManagementPanel currentUserId={currentUserId} />)
   const user = userEvent.setup()
   await user.type(screen.getByRole('textbox', { name: 'جست‌وجوی کاربران' }), 'علی')
   await user.click(await screen.findByRole('button', { name: /1002/ }))
@@ -106,6 +106,17 @@ async function openEditableEmployee(initial = editableEmployee, reject = false) 
 }
 
 describe('employee edit form', () => {
+  it('prevents self-deactivation while allowing other profile edits', async () => {
+    const { user, writes } = await openEditableEmployee(editableEmployee, false, employee.id)
+    expect(screen.getByRole('combobox', { name: 'وضعیت جدید حساب' })).toBeDisabled()
+    expect(screen.getByText('امکان غیرفعال کردن حساب خودتان وجود ندارد.')).toBeInTheDocument()
+    await user.clear(screen.getByRole('textbox', { name: 'نام' }))
+    await user.type(screen.getByRole('textbox', { name: 'نام' }), 'رضا')
+    await user.click(screen.getByRole('button', { name: 'ذخیره اطلاعات کاربر' }))
+    expect(await screen.findByText('اطلاعات کاربر با موفقیت ذخیره شد.')).toBeInTheDocument()
+    expect(writes).toEqual([{ first_name: 'رضا' }])
+  })
+
   it('sends only changed fields using building and department numbers', async () => {
     const { user, writes } = await openEditableEmployee()
     expect(screen.getByRole('textbox', { name: 'کد پرسنلی کاربر' })).toHaveAttribute('readonly')
@@ -168,7 +179,7 @@ async function openPasswordResetEmployee(reject = false, allowed = true) {
       return new HttpResponse(null, { status: 204 })
     }),
   )
-  renderWithQueryClient(<EmployeeManagementPanel />)
+  renderWithQueryClient(<EmployeeManagementPanel currentUserId={actor.id} />)
   const user = userEvent.setup()
   await user.type(screen.getByRole('textbox', { name: 'جست‌وجوی کاربران' }), 'علی')
   await user.click(await screen.findByRole('button', { name: /1002/ }))
@@ -250,7 +261,7 @@ async function openViewerEmployee(roles = ['Employee'], allowed = true, reject =
       return HttpResponse.json({ id: current.id, roles: current.roles })
     }),
   )
-  renderWithQueryClient(<EmployeeManagementPanel />)
+  renderWithQueryClient(<EmployeeManagementPanel currentUserId={actor.id} />)
   const user = userEvent.setup()
   await user.type(screen.getByRole('textbox', { name: 'جست‌وجوی کاربران' }), 'علی')
   await user.click(await screen.findByRole('button', { name: /1002/ }))

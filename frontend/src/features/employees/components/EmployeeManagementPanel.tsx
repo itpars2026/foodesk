@@ -8,7 +8,7 @@ import EmployeePasswordResetForm from './EmployeePasswordResetForm'
 import EmployeeViewerRoleControl from './EmployeeViewerRoleControl'
 import { useEmployeeSearch, EMPLOYEE_SEARCH_MAX_LENGTH } from '../hooks/useEmployeeSearch'
 
-export default function EmployeeManagementPanel() {
+export default function EmployeeManagementPanel({ currentUserId }: { currentUserId: number }) {
   const [search, setSearch] = useState('')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const query = useEmployeeSearch(search, true)
@@ -19,6 +19,7 @@ export default function EmployeeManagementPanel() {
 
   async function saveEmployee(payload: EmployeeUpdate) {
     if (!selected || !query.ready || !selected.capabilities.can_edit || mutations.busy) return
+    if (selected.id === currentUserId && payload.is_active === false) return
     setMessage('')
     setError('')
     try {
@@ -134,7 +135,7 @@ export default function EmployeeManagementPanel() {
             <dt>الزام تغییر رمز</dt><dd>{selected.must_change_password ? 'بله' : 'خیر'}</dd>
             <dt>نقش‌ها</dt><dd>{selected.roles.join('، ') || '—'}</dd>
           </dl>
-          {selected.capabilities.can_edit && <EmployeeEditForm key={selected.id} employee={selected} busy={mutations.busy} onSave={saveEmployee} />}
+          {selected.capabilities.can_edit && <EmployeeEditForm key={selected.id} employee={selected} isSelf={selected.id === currentUserId} busy={mutations.busy} onSave={saveEmployee} />}
           {selected.capabilities.can_reset_password && <EmployeePasswordResetForm key={`reset-${selected.id}`} employee={selected} busy={mutations.busy} onReset={resetPassword} />}
           {selected.capabilities.can_manage_viewer_role && selected.roles.includes('Employee') && <EmployeeViewerRoleControl key={`viewer-${selected.id}-${selected.roles.includes('Viewer')}`} employee={selected} busy={mutations.busy} onSave={setViewerRole} />}
           {!Object.values(selected.capabilities).some(Boolean) && <p className="mt-3 text-muted">فقط امکان مشاهده اطلاعات این کاربر را دارید.</p>}

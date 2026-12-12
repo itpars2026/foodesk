@@ -31,11 +31,11 @@ class EmployeeManagementErrorBoundary extends Component<
   }
 }
 
-export default function LazyEmployeeManagementPanel() {
+export default function LazyEmployeeManagementPanel({ currentUserId }: { currentUserId: number }) {
   return (
     <EmployeeManagementErrorBoundary>
       <Suspense fallback={<p role="status" aria-live="polite" className="py-4 text-center text-sm text-muted">در حال بارگذاری مدیریت کاربران…</p>}>
-        <EmployeeManagementPanel />
+        <EmployeeManagementPanel currentUserId={currentUserId} />
       </Suspense>
     </EmployeeManagementErrorBoundary>
   )
