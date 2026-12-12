@@ -10,6 +10,7 @@ import { monthlyPricingResponse } from '@tests/support/handlers'
 import { dateToIso, getWeekStart } from '@/utils/date'
 import { renderWithQueryClient } from '@tests/support/queryClient'
 import WeekPage from '@/pages/WeekPage'
+import { reservationEmployee } from '@tests/support/users'
 import { formatMoney } from '@/utils/format'
 
 function setupRequests(
@@ -125,7 +126,7 @@ describe('Weekly reservation HTTP request efficiency', () => {
     const user = userEvent.setup()
     const counts = setupRequests()
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await screen.findByRole('button', {
       name: 'انتخاب غذا',
@@ -164,7 +165,7 @@ describe('Weekly reservation HTTP request efficiency', () => {
     const user = userEvent.setup()
     const counts = setupRequests()
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', {
@@ -212,7 +213,7 @@ describe('Weekly reservation HTTP request efficiency', () => {
     const user = userEvent.setup()
     const counts = setupRequests()
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await screen.findByRole('button', {
       name: 'انتخاب غذا',
@@ -248,7 +249,7 @@ describe('Reservation price preflight', () => {
     const pricing = { foodPrice: 100000 }
     const counts = setupRequests(pricing)
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', {
@@ -333,7 +334,7 @@ describe('Reservation price preflight', () => {
     const user = userEvent.setup()
     const counts = setupRequests()
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', {
@@ -405,7 +406,7 @@ describe('Reservation preflight lifecycle safety', () => {
             Leave week page
           </button>
 
-          {showWeek ? <WeekPage /> : <div>Other page</div>}
+          {showWeek ? <WeekPage user={reservationEmployee} /> : <div>Other page</div>}
         </>
       )
     }
@@ -595,7 +596,7 @@ describe('Monthly pricing HTTP integration', () => {
     )
 
     try {
-      renderWithQueryClient(<WeekPage />)
+      renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
       const firstMeal = await screen.findByText('Meal 101')
 

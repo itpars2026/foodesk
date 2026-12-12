@@ -9,6 +9,7 @@ import { monthlyPricingResponse } from '@tests/support/handlers'
 import { dateToIso, getWeekStart } from '@/utils/date'
 import { renderWithQueryClient } from '@tests/support/queryClient'
 import WeekPage from '@/pages/WeekPage'
+import { reservationEmployee } from '@tests/support/users'
 
 const menu: WeeklyMenu = {
   id: 101,
@@ -136,7 +137,7 @@ describe('WeekPage multi-selection integration', () => {
       }),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', { name: 'انتخاب غذا' }),
@@ -288,7 +289,7 @@ describe('WeekPage multi-selection integration', () => {
       }),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', {

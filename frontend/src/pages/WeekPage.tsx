@@ -6,7 +6,8 @@ import {
 } from 'lucide-react'
 import { useMemo, useState } from 'react'
 
-import type { WeeklyMenu } from '@/api/types'
+import type { User, WeeklyMenu } from '@/api/types'
+import { canModifyOwnReservations } from '@/app/permissions'
 import EmptyState from '@/components/ui/EmptyState'
 import ErrorMessage from '@/components/ui/ErrorMessage'
 import WeekSkeleton from '@/components/ui/WeekSkeleton'
@@ -27,7 +28,14 @@ import {
 
 
 
-export default function WeekPage() {
+export default function WeekPage({ user }: { user: User }) {
+  const canModify = canModifyOwnReservations(user)
+
+  // Discard any open reservation draft if the session's permissions change.
+  return <WeeklyReservationPage key={String(canModify)} canModify={canModify} />
+}
+
+function WeeklyReservationPage({ canModify }: { canModify: boolean }) {
   const [weekStart, setWeekStart] = useState(() => getWeekStart(new Date()))
   const [preferredCategory, setPreferredCategory] = useState('')
   const [editor, setEditor] = useState<WeeklyMenu | null>(null)
@@ -66,7 +74,7 @@ export default function WeekPage() {
   const reservationCount = menus.filter((menu) => menu.reservation?.status === 'res').length
   const visibleDays = days.filter(({ menu }) => {
     if (filter === 'reserved') return menu?.reservation?.status === 'res'
-    if (filter === 'open') return menu && menu.can_reserve && menu.reservation?.status !== 'res'
+    if (filter === 'open') return canModify && menu && menu.can_reserve && menu.reservation?.status !== 'res'
     return true
   })
 
@@ -76,7 +84,7 @@ export default function WeekPage() {
         <div>
           <p className="mt-0 mb-2 text-xs font-bold text-accent">برنامهٔ هفتگی</p>
           <h1 id="week-title">غذای هفته</h1>
-          <p className="mt-[7px] mb-0 text-sm leading-[1.7] text-muted max-[680px]:max-w-[440px] max-[680px]:text-xs">منوهای هر دسته به‌صورت مستقل قابل رزرو هستند؛ پیش‌غذا و نوشیدنی اختیاری است.</p>
+          <p className="mt-[7px] mb-0 text-sm leading-[1.7] text-muted max-[680px]:max-w-[440px] max-[680px]:text-xs">{canModify ? 'منوهای هر دسته به‌صورت مستقل قابل رزرو هستند؛ پیش‌غذا و نوشیدنی اختیاری است.' : 'فقط امکان مشاهده برنامه و رزروهای قبلی را دارید.'}</p>
         </div>
         <button
           aria-label="تازه‌سازی برنامه هفتگی"
@@ -113,7 +121,7 @@ export default function WeekPage() {
       <div className="my-3 mt-[18px] flex flex-wrap gap-[7px] max-[680px]:my-2 max-[680px]:mt-[13px] max-[680px]:flex-nowrap max-[680px]:overflow-x-auto max-[680px]:pb-[3px]" role="group" aria-label="فیلتر روزها">
         {([
           ['all', 'همهٔ روزها'], ['reserved', 'رزروهای من'], ['open', 'رزرو نشده'],
-        ] as const).map(([key, label]) => <button aria-pressed={filter === key} className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center rounded-full border px-3 py-[7px] text-xs transition-colors duration-150 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#63a5b4] ${filter === key ? 'border-accent/40 bg-accent-soft font-semibold text-accent' : 'border-line bg-surface font-normal text-muted hover:bg-raised hover:text-ink'}`} key={key} onClick={() => setFilter(key)} type="button">{label}</button>)}
+        ] as const).filter(([key]) => canModify || key !== 'open').map(([key, label]) => <button aria-pressed={filter === key} className={`inline-flex min-h-9 shrink-0 cursor-pointer items-center justify-center rounded-full border px-3 py-[7px] text-xs transition-colors duration-150 focus-visible:outline focus-visible:outline-[3px] focus-visible:outline-offset-2 focus-visible:outline-[#63a5b4] ${filter === key ? 'border-accent/40 bg-accent-soft font-semibold text-accent' : 'border-line bg-surface font-normal text-muted hover:bg-raised hover:text-ink'}`} key={key} onClick={() => setFilter(key)} type="button">{label}</button>)}
       </div>
 
       {error && <ErrorMessage message={error} onRetry={() => void load()} />}
@@ -156,13 +164,14 @@ export default function WeekPage() {
               key={date}
               menu={menu}
               holiday={holiday}
-              onEdit={() => menu && !holiday && setEditor(menu)}
+              canModify={canModify}
+              onEdit={() => canModify && menu?.can_reserve && !holiday && !menu.is_holiday && setEditor(menu)}
             />
           ))}
         </div>
       )}
 
-      {editor && (
+      {canModify && editor && (
         <ReservationDialog
           key={editor.id}
           menu={editor}
@@ -179,11 +188,12 @@ export default function WeekPage() {
   )
 }
 
-function DayRow({ date, index, menu, holiday, onEdit }: {
+function DayRow({ date, index, menu, holiday, canModify, onEdit }: {
   date: string
   index: number
   menu: WeeklyMenu | null
   holiday: WeeklyHoliday | null
+  canModify: boolean
   onEdit: () => void
 }) {
   const today = dateToIso(new Date()) === date
@@ -191,7 +201,7 @@ function DayRow({ date, index, menu, holiday, onEdit }: {
   const activeReservation = reservation?.status === 'res'
   const pricingMessage = menu ? menuPricingMessage(menu) : ''
   const canReserve = Boolean(
-    menu?.can_reserve && !pricingMessage,
+    canModify && menu?.can_reserve && !pricingMessage,
   )
   const isHoliday = holiday !== null || menu?.is_holiday === true
 
@@ -257,13 +267,15 @@ function DayRow({ date, index, menu, holiday, onEdit }: {
           <span>لغو شده</span>
         </> : menu ? <>
           <span className={`h-2 w-2 rounded-full ${canReserve ? 'bg-coral' : 'bg-muted'}`} />
-          <span>{pricingMessage || (canReserve ? 'رزرو نشده' : 'مهلت گذشته')}</span>
+          <span>{pricingMessage || (!canModify || canReserve ? 'رزرو نشده' : 'مهلت گذشته')}</span>
         </> : <span className="text-muted">—</span>}
       </div>
       <div className="day-action flex justify-start max-[680px]:col-start-2 max-[680px]:row-start-2 max-[680px]:self-center">
         {isHoliday
           ? <button className={buttonClass('disabled', '', 'day')} disabled type="button">تعطیل سازمانی</button>
-          : menu && (activeReservation
+          : menu && !canModify
+            ? <span className="text-xs text-muted">فقط مشاهده</span>
+            : menu && (activeReservation
           ? menu.can_reserve
             ? <button className={buttonClass('secondary', '', 'day')} onClick={onEdit} type="button">ویرایش / لغو</button>
             : <button className={buttonClass('disabled', '', 'day')} disabled type="button">مهلت تمام شده</button>

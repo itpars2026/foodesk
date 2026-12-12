@@ -9,6 +9,7 @@ import { monthlyPricingResponse } from '@tests/support/handlers'
 import { dateToIso, getWeekStart } from '@/utils/date'
 import { renderWithQueryClient } from '@tests/support/queryClient'
 import WeekPage from '@/pages/WeekPage'
+import { reservationEmployee } from '@tests/support/users'
 
 const menu: WeeklyMenu = {
   id: 101,
@@ -73,7 +74,7 @@ describe('ReservationDialog building selection', () => {
       }),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', { name: 'انتخاب غذا' }),
@@ -149,7 +150,7 @@ describe('ReservationDialog building selection', () => {
       }),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', { name: 'انتخاب غذا' }),
@@ -263,7 +264,7 @@ describe('ReservationDialog building selection', () => {
       }),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', { name: 'ویرایش / لغو' }),
@@ -373,7 +374,7 @@ describe('ReservationDialog building selection', () => {
       }),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', { name: 'رزرو مجدد' }),
@@ -480,7 +481,7 @@ describe('ReservationDialog building selection', () => {
       }),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', { name: 'ویرایش / لغو' }),
@@ -567,7 +568,7 @@ describe('ReservationDialog building selection', () => {
       }),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', { name: 'انتخاب غذا' }),
@@ -640,5 +641,90 @@ describe('ReservationDialog building selection', () => {
         ],
       })
     })
+  })
+})
+
+
+describe('Weekly reservation role-aware UI', () => {
+  const viewer = { ...reservationEmployee, roles: ['Viewer'] }
+  const dual = { ...reservationEmployee, roles: ['Employee', 'Viewer'] }
+
+  function mockWeekly(weeklyMenu: WeeklyMenu) {
+    server.use(
+      http.get('*/api/v1/reservations/weekly', () => HttpResponse.json([weeklyMenu])),
+      http.get('*/api/v1/sides', () => HttpResponse.json([])),
+      http.get('*/api/v1/drinks', () => HttpResponse.json([])),
+      http.get('*/api/v1/auth/profile', () => HttpResponse.json({
+        personnel_number: '1001', building: 7, building_number: '07',
+        department: null, department_number: null,
+      })),
+      http.get('*/api/v1/auth/profile-options', () => HttpResponse.json({
+        buildings: [{ id: 7, number: '07' }], departments: [],
+      })),
+    )
+  }
+
+  it('shows a read-only menu instead of an expired deadline for Viewer', async () => {
+    mockWeekly({ ...menu, can_reserve: false })
+    renderWithQueryClient(<WeekPage user={viewer} />)
+
+    expect(await screen.findByText(menu.food_name)).toBeInTheDocument()
+    expect(screen.getByText('فقط مشاهده')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'انتخاب غذا' })).not.toBeInTheDocument()
+    expect(screen.queryByText('مهلت تمام شده')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'رزرو نشده' })).not.toBeInTheDocument()
+  })
+
+  it('hides modification actions even if Viewer receives a stale reservable menu', async () => {
+    mockWeekly(menu)
+    renderWithQueryClient(<WeekPage user={viewer} />)
+
+    expect(await screen.findByText('فقط مشاهده')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'انتخاب غذا' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  it('preserves active reservations for Viewer without edit or cancel controls', async () => {
+    mockWeekly({
+      ...menu,
+      reservation: {
+        id: 901, menu: menu.id, menu_date: menu.date, food_name: menu.food_name,
+        status: 'res', current_item: null, history: [], total_price: 100_000,
+      },
+    })
+    renderWithQueryClient(<WeekPage user={viewer} />)
+
+    expect(await screen.findByText('رزرو شده')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'ویرایش / لغو' })).not.toBeInTheDocument()
+    await userEvent.setup().click(screen.getByRole('button', { name: 'رزروهای من' }))
+    expect(screen.getByText(menu.food_name)).toBeInTheDocument()
+  })
+
+  it('allows dual-role employees to reserve only when the backend allows it', async () => {
+    mockWeekly(menu)
+    const user = userEvent.setup()
+    renderWithQueryClient(<WeekPage user={dual} />)
+    expect(await screen.findByRole('button', { name: 'انتخاب غذا' })).toBeEnabled()
+
+    mockWeekly({ ...menu, can_reserve: false })
+    await user.click(screen.getByRole('button', { name: 'تازه‌سازی برنامه هفتگی' }))
+    expect(await screen.findByRole('button', { name: 'مهلت تمام شده' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: 'انتخاب غذا' })).not.toBeInTheDocument()
+  })
+
+  it('discards an open reservation dialog when the session loses permission', async () => {
+    mockWeekly(menu)
+    const user = userEvent.setup()
+    const view = renderWithQueryClient(<WeekPage user={dual} />)
+    await user.click(await screen.findByRole('button', { name: 'انتخاب غذا' }))
+    expect(await screen.findByRole('dialog')).toBeInTheDocument()
+
+    view.rerender(<WeekPage user={viewer} />)
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(await screen.findByText('فقط مشاهده')).toBeInTheDocument()
+
+    view.rerender(<WeekPage user={dual} />)
+    expect(await screen.findByRole('button', { name: 'انتخاب غذا' })).toBeEnabled()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
   })
 })

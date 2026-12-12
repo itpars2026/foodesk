@@ -17,6 +17,7 @@ import { renderWithQueryClient } from '@tests/support/queryClient'
 import { dateToIso, getWeekStart } from '@/utils/date'
 
 import WeekPage from '@/pages/WeekPage'
+import { reservationEmployee } from '@tests/support/users'
 
 const menu: WeeklyMenu = {
   id: 101,
@@ -109,7 +110,7 @@ describe('Reservation dialog mutation safety', () => {
     )
 
     try {
-      renderWithQueryClient(<WeekPage />)
+      renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
       await user.click(
         await screen.findByRole('button', {
@@ -176,7 +177,7 @@ describe('Reservation dialog mutation safety', () => {
       ),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', {
@@ -219,7 +220,7 @@ describe('Reservation dialog mutation safety', () => {
       ),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', {
@@ -259,7 +260,7 @@ describe('Reservation dialog mutation safety', () => {
   it('closes the test mutation scope when the provider unmounts', async () => {
     setupMenu(menu)
 
-    const view = renderWithQueryClient(<WeekPage />)
+    const view = renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await screen.findByRole('button', {
       name: 'انتخاب غذا',
@@ -310,7 +311,7 @@ describe('Cancellation during pricing API failure', () => {
       }),
     )
 
-    renderWithQueryClient(<WeekPage />)
+    renderWithQueryClient(<WeekPage user={reservationEmployee} />)
 
     await user.click(
       await screen.findByRole('button', {
