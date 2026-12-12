@@ -137,9 +137,15 @@ class ReservationViewSet(viewsets.ModelViewSet):
         if start_date is None:
             raise ValidationError({'start': 'تاریخ شروع هفته با قالب YYYY-MM-DD الزامی است.'})
         menus = list(weekly_menus(request.user, start_date))
-        windows = weekly_reservation_windows(
-            menus,
-            settings.RESERVATION_CUTOFF_HOUR,
+        can_modify = CanModifyOwnReservations.can_modify(request.user)
+
+        windows = (
+            weekly_reservation_windows(
+                menus,
+                settings.RESERVATION_CUTOFF_HOUR,
+            )
+            if can_modify
+            else {}
         )
         return Response(
             WeeklyMenuSerializer(
@@ -148,6 +154,7 @@ class ReservationViewSet(viewsets.ModelViewSet):
                 context={
                     'request': request,
                     'weekly_reservation_windows': windows,
+                    'can_modify_reservations': can_modify,
                 },
             ).data
         )

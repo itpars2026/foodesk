@@ -1,5 +1,6 @@
 from rest_framework.test import APIClient
 
+from django.contrib.auth.models import Group
 from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
@@ -9,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from core.models import Building, CustomUser
+from core.roles import VIEWER_ROLE
 from food.models import (
     Drink,
     Food,
@@ -175,7 +177,7 @@ class WeeklyQueryPerformanceTests(TestCase):
 
                     self.assertEqual(len(result), size)
 
-    def test_weekly_endpoint_uses_six_queries(self):
+    def test_weekly_endpoint_uses_seven_queries(self):
         for menu in self.menus:
             self.make_reservation(menu)
 
@@ -184,7 +186,7 @@ class WeeklyQueryPerformanceTests(TestCase):
                 'food.services.deadlines._local_now',
                 return_value=self.now,
             ),
-            self.assertNumQueries(6),
+            self.assertNumQueries(7),
         ):
             response = self.get_weekly()
 
@@ -498,4 +500,101 @@ class WeeklyQueryPerformanceTests(TestCase):
             self.assertEqual(
                 weekly_reservation_windows(cases, 10),
                 {},
+            )
+
+    def test_weekly_viewer_endpoint_uses_six_queries(self):
+        self.owner.groups.add(
+            Group.objects.get(name=VIEWER_ROLE),
+        )
+
+        for menu in self.menus:
+            self.make_reservation(menu)
+
+        with (
+            patch(
+                'food.services.deadlines._local_now',
+                return_value=self.now,
+            ),
+            self.assertNumQueries(6),
+        ):
+            response = self.get_weekly()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()), 12)
+
+        for row in response.json():
+            self.assertFalse(row['can_reserve'])
+            self.assertEqual(
+                row['reservation']['total_price'],
+                270000,
+            )
+            self.assertEqual(
+                len(row['reservation']['history']),
+                2,
+            )
+
+    def test_weekly_endpoint_query_count_does_not_scale_with_menus(self):
+        previous = 0
+
+        for size in (1, 6, 12):
+            for menu in self.menus[previous:size]:
+                self.make_reservation(menu)
+
+            previous = size
+
+            selected = weekly_menus(
+                self.owner,
+                DAY,
+            ).filter(
+                pk__in=[menu.pk for menu in self.menus[:size]],
+            )
+
+            with (
+                self.subTest(size=size),
+                patch(
+                    'food.views.reservations.weekly_menus',
+                    return_value=selected,
+                ),
+                patch(
+                    'food.services.deadlines._local_now',
+                    return_value=self.now,
+                ),
+                self.assertNumQueries(7),
+            ):
+                response = self.get_weekly()
+
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(len(response.json()), size)
+            self.assertTrue(
+                all(row['can_reserve'] for row in response.json()),
+            )
+
+    def test_weekly_viewer_skips_deadline_calculation(self):
+        self.owner.groups.add(
+            Group.objects.get(name=VIEWER_ROLE),
+        )
+
+        with patch(
+            'food.views.reservations.weekly_reservation_windows',
+        ) as calculate_windows:
+            response = self.get_weekly()
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(len(response.json()), 12)
+        calculate_windows.assert_not_called()
+
+        self.assertTrue(
+            all(not row['can_reserve'] for row in response.json()),
+        )
+
+    def test_denied_serializer_context_requires_no_queries(self):
+        serializer = WeeklyMenuSerializer(
+            context={
+                'can_modify_reservations': False,
+            },
+        )
+
+        with self.assertNumQueries(0):
+            self.assertFalse(
+                serializer.get_can_reserve(self.menus[0]),
             )

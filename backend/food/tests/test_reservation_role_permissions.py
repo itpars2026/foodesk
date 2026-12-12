@@ -1,9 +1,11 @@
 from django.contrib.auth.models import Group
 from django.test import Client, TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
-from datetime import date
+from datetime import date, datetime
 from io import BytesIO
+from unittest.mock import patch
 
 from openpyxl import load_workbook
 
@@ -473,4 +475,97 @@ class ReservationRolePermissionTests(TestCase):
         self.assertEqual(
             reservation.status,
             Reservation.Status.RESERVED,
+        )
+
+    def weekly(self):
+        now = timezone.make_aware(
+            datetime(2099, 1, 1, 8),
+            timezone.get_default_timezone(),
+        )
+
+        with patch(
+            'food.services.deadlines._local_now',
+            return_value=now,
+        ):
+            response = self.client.get(
+                reverse('reservation-weekly'),
+                {'start': self.menu.date.isoformat()},
+            )
+
+        self.assertEqual(
+            response.status_code,
+            200,
+            response.content,
+        )
+
+        return next(row for row in response.json() if row['id'] == self.menu.pk)
+
+    def test_weekly_viewer_only_cannot_reserve(self):
+        self.client.force_login(self.viewer)
+
+        row = self.weekly()
+
+        self.assertFalse(row['can_reserve'])
+        self.assertIsNone(row['reservation'])
+        self.assertEqual(row['pricing_status'], 'ready')
+
+    def test_weekly_employee_can_reserve(self):
+        self.assertTrue(self.weekly()['can_reserve'])
+
+    def test_weekly_employee_viewer_can_reserve(self):
+        self.owner.groups.add(self.viewer_group)
+
+        self.assertTrue(self.weekly()['can_reserve'])
+
+    def test_weekly_hr_viewer_can_reserve(self):
+        self.owner.groups.set(
+            [self.hr_group, self.viewer_group],
+        )
+
+        self.assertTrue(self.weekly()['can_reserve'])
+
+    def test_weekly_legacy_user_can_reserve(self):
+        self.owner.groups.clear()
+
+        self.assertTrue(self.weekly()['can_reserve'])
+
+    def test_weekly_superuser_can_reserve(self):
+        self.owner.groups.set([self.viewer_group])
+
+        self.owner.is_superuser = True
+        self.owner.save(update_fields=['is_superuser'])
+
+        self.assertTrue(self.weekly()['can_reserve'])
+
+    def test_weekly_role_change_is_visible_in_existing_session(self):
+        self.assertTrue(self.weekly()['can_reserve'])
+
+        self.make_viewer_only()
+
+        self.assertFalse(self.weekly()['can_reserve'])
+
+        self.owner.groups.add(self.employee_group)
+
+        self.assertTrue(self.weekly()['can_reserve'])
+
+    def test_weekly_viewer_preserves_existing_reservation(self):
+        reservation = self.reserve()
+        before = self.financial_state(reservation)
+
+        self.make_viewer_only()
+
+        row = self.weekly()
+
+        self.assertFalse(row['can_reserve'])
+        self.assertEqual(
+            row['reservation']['id'],
+            reservation.pk,
+        )
+        self.assertEqual(
+            row['reservation']['total_price'],
+            before['total'],
+        )
+        self.assertEqual(
+            self.financial_state(reservation),
+            before,
         )
