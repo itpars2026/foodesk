@@ -69,7 +69,7 @@ describe('employee management panel', () => {
     expect(screen.queryByRole('textbox', { name: 'جست‌وجوی کاربران' })).not.toBeInTheDocument()
     const user = userEvent.setup()
     await user.click(trigger)
-    expect(screen.getByRole('textbox', { name: 'جست‌وجوی کاربران' })).toBeInTheDocument()
+    expect(await screen.findByRole('textbox', { name: 'جست‌وجوی کاربران' })).toBeInTheDocument()
     await user.click(trigger)
     expect(screen.queryByRole('textbox', { name: 'جست‌وجوی کاربران' })).not.toBeInTheDocument()
   })

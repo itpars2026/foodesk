@@ -15,7 +15,7 @@ import type { User } from '@/api/types'
 import { useBranding } from '@/app/branding'
 import SubsidyPreferencesPanel from '@/features/subsidy/components/SubsidyPreferencesPanel'
 import { getApiMessage } from '@/utils/errors'
-import EmployeeManagementPanel from '@/features/employees/components/EmployeeManagementPanel'
+import LazyEmployeeManagementPanel from '@/features/employees/components/LazyEmployeeManagementPanel'
 
 export default function ProfilePage({ user }: { user: User }) {
   const guard = useProfileSubmissionGuard()
@@ -153,7 +153,7 @@ export default function ProfilePage({ user }: { user: User }) {
           onToggle={() => setExpandedSection((section) => section === 'manage-employees' ? null : 'manage-employees')}
           icon={<Users aria-hidden="true" size={18} />}
         >
-          <EmployeeManagementPanel />
+          <LazyEmployeeManagementPanel />
         </ProfileSection>
       )}
 
