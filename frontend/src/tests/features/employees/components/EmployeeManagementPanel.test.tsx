@@ -27,6 +27,27 @@ function mockProfile() {
 }
 
 describe('employee management panel', () => {
+  it('opens only details by default and allows independent accordion toggles', async () => {
+    const target = { ...employee, capabilities: { can_edit: true, can_reset_password: true, can_manage_viewer_role: true } }
+    server.use(http.get('*/api/v1/employees/search', () => HttpResponse.json({ next: null, previous: null, results: [target] })))
+    renderWithQueryClient(<EmployeeManagementPanel currentUserId={actor.id} />)
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox', { name: 'جست‌وجوی کاربران' }), 'علی')
+    await user.click(await screen.findByRole('button', { name: /1002/ }))
+    const details = screen.getByRole('button', { name: 'اطلاعات کاربر انتخاب‌شده' })
+    expect(details).toHaveAttribute('aria-expanded', 'true')
+    for (const name of ['ویرایش کاربر', 'بازنشانی رمز عبور', 'مدیریت نقش Viewer']) {
+      expect(screen.getByRole('button', { name })).toHaveAttribute('aria-expanded', 'false')
+      expect(screen.queryByRole('form', { name })).not.toBeInTheDocument()
+    }
+    await user.click(screen.getByRole('button', { name: 'بازنشانی رمز عبور' }))
+    expect(details).toHaveAttribute('aria-expanded', 'true')
+    expect(screen.getByRole('button', { name: 'بازنشانی رمز عبور کاربر' })).toHaveClass('bg-coral', 'self-start')
+    await user.click(screen.getByRole('button', { name: 'مدیریت نقش Viewer' }))
+    expect(screen.getByRole('button', { name: 'افزودن نقش Viewer' })).toHaveClass('bg-coral', 'self-start')
+    expect(screen.getByRole('form', { name: 'بازنشانی رمز عبور' })).toBeInTheDocument()
+  })
+
   it('searches and selects an employee without exposing protected actions', async () => {
     const requests: string[] = []
     server.use(http.get('*/api/v1/employees/search', ({ request }) => {
@@ -102,6 +123,7 @@ async function openEditableEmployee(initial = editableEmployee, reject = false, 
   const user = userEvent.setup()
   await user.type(screen.getByRole('textbox', { name: 'جست‌وجوی کاربران' }), 'علی')
   await user.click(await screen.findByRole('button', { name: /1002/ }))
+  await user.click(screen.getByRole('button', { name: 'ویرایش کاربر' }))
   return { user, writes }
 }
 
@@ -183,6 +205,7 @@ async function openPasswordResetEmployee(reject: boolean | string[] = false, all
   const user = userEvent.setup()
   await user.type(screen.getByRole('textbox', { name: 'جست‌وجوی کاربران' }), 'علی')
   await user.click(await screen.findByRole('button', { name: /1002/ }))
+  if (allowed) await user.click(screen.getByRole('button', { name: 'بازنشانی رمز عبور' }))
   return { user, writes }
 }
 
@@ -238,7 +261,7 @@ describe('employee password reset form', () => {
     await enterResetPassword(user)
     await user.click(within(resetForm()).getByRole('checkbox'))
     await user.click(within(resetForm()).getByRole('button', { name: 'بازنشانی رمز عبور کاربر' }))
-    expect(await screen.findByText(/رمز عبور انتخاب‌شده بیش از حد رایج است/)).toBeInTheDocument()
+    expect(await within(resetForm()).findByText(/رمز عبور انتخاب‌شده بیش از حد رایج است/)).toBeInTheDocument()
     expect(screen.getByText(/رمز عبور باید حداقل ۸ کاراکتر باشد/)).toBeInTheDocument()
     expect(screen.queryByText(/Rejected secret/)).not.toBeInTheDocument()
     expect(writes).toHaveLength(1)
@@ -262,6 +285,23 @@ describe('employee password reset form', () => {
     await enterResetPassword(user)
     await user.click(within(resetForm()).getByRole('checkbox'))
     await user.click(screen.getByRole('button', { name: /1003/ }))
+    expect(screen.queryByRole('form', { name: 'بازنشانی رمز عبور' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'بازنشانی رمز عبور' }))
+    expect(within(resetForm()).getByLabelText('رمز عبور موقت جدید')).toHaveValue('')
+    expect(within(resetForm()).getByLabelText('تکرار رمز عبور موقت')).toHaveValue('')
+    expect(within(resetForm()).getByRole('checkbox')).not.toBeChecked()
+    expect(writes).toEqual([])
+  })
+
+  it('clears unsent passwords and confirmation when collapsing the accordion', async () => {
+    const { user, writes } = await openPasswordResetEmployee()
+    await enterResetPassword(user)
+    await user.click(within(resetForm()).getByRole('checkbox'))
+    const trigger = screen.getByRole('button', { name: 'بازنشانی رمز عبور' })
+    await user.click(trigger)
+    expect(trigger).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByRole('form', { name: 'بازنشانی رمز عبور' })).not.toBeInTheDocument()
+    await user.click(trigger)
     expect(within(resetForm()).getByLabelText('رمز عبور موقت جدید')).toHaveValue('')
     expect(within(resetForm()).getByLabelText('تکرار رمز عبور موقت')).toHaveValue('')
     expect(within(resetForm()).getByRole('checkbox')).not.toBeChecked()
@@ -270,6 +310,7 @@ describe('employee password reset form', () => {
 
   it('hides password reset when the target capability is denied', async () => {
     const { writes } = await openPasswordResetEmployee(false, false)
+    expect(screen.queryByRole('button', { name: 'بازنشانی رمز عبور' })).not.toBeInTheDocument()
     expect(screen.queryByRole('form', { name: 'بازنشانی رمز عبور' })).not.toBeInTheDocument()
     expect(writes).toEqual([])
   })
@@ -292,6 +333,7 @@ async function openViewerEmployee(roles = ['Employee'], allowed = true, reject =
   const user = userEvent.setup()
   await user.type(screen.getByRole('textbox', { name: 'جست‌وجوی کاربران' }), 'علی')
   await user.click(await screen.findByRole('button', { name: /1002/ }))
+  if (allowed && roles.includes('Employee')) await user.click(screen.getByRole('button', { name: 'مدیریت نقش Viewer' }))
   return { user, writes }
 }
 

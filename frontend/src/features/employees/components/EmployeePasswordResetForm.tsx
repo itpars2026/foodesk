@@ -5,9 +5,10 @@ import type { EmployeePasswordReset, EmployeeSearchResult } from '../api'
 
 const inputClass = 'min-h-12 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink lg:min-h-10 disabled:opacity-60'
 
-export default function EmployeePasswordResetForm({ employee, busy, onReset }: {
+export default function EmployeePasswordResetForm({ employee, busy, onReset, error }: {
   employee: EmployeeSearchResult
   busy: boolean
+  error: string
   onReset: (payload: EmployeePasswordReset) => Promise<void>
 }) {
   const [password, setPassword] = useState('')
@@ -29,13 +30,12 @@ export default function EmployeePasswordResetForm({ employee, busy, onReset }: {
   }
 
   return (
-    <form aria-label="بازنشانی رمز عبور" autoComplete="off" onSubmit={submit} className="mt-4 flex flex-col gap-3 border-t border-line pt-4">
-      <h3 className="font-bold">بازنشانی رمز عبور</h3>
+    <form aria-label="بازنشانی رمز عبور" autoComplete="off" onSubmit={submit} className="flex flex-col gap-1.5">
       <p className="text-muted">نشست‌های قبلی کاربر نامعتبر می‌شوند و تغییر رمز در ورود بعدی الزامی است.</p>
-      <label className="flex flex-col gap-2">رمز عبور موقت جدید
+      <label className="flex flex-col gap-1.5">رمز عبور موقت جدید
         <input type="password" autoComplete="new-password" maxLength={128} className={inputClass} value={password} disabled={disabled} onChange={event => { setPassword(event.target.value); setConfirmed(false) }} />
       </label>
-      <label className="flex flex-col gap-2">تکرار رمز عبور موقت
+      <label className="flex flex-col gap-1.5">تکرار رمز عبور موقت
         <input type="password" autoComplete="new-password" maxLength={128} className={inputClass} value={confirmation} disabled={disabled} onChange={event => { setConfirmation(event.target.value); setConfirmed(false) }} />
       </label>
       {numericOnly && <p role="alert" className="text-negative">رمز عبور نباید فقط شامل عدد باشد. لطفاً از ترکیب حروف و اعداد استفاده کنید.</p>}
@@ -44,7 +44,8 @@ export default function EmployeePasswordResetForm({ employee, busy, onReset }: {
         <input type="checkbox" checked={confirmed} disabled={disabled} onChange={event => setConfirmed(event.target.checked)} />
         بازنشانی رمز عبور این کاربر را تأیید می‌کنم
       </label>
-      <button type="submit" disabled={!canSubmit} className="min-h-10 rounded-lg border border-line px-3 text-sm font-semibold text-ink disabled:opacity-50">بازنشانی رمز عبور کاربر</button>
+      {error && <p role="alert" className="whitespace-pre-line text-negative">{error}</p>}
+      <button type="submit" disabled={!canSubmit} className="min-h-11 self-start rounded-lg bg-coral px-4 text-sm font-semibold text-slate-950 hover:not-disabled:brightness-95 disabled:opacity-50">بازنشانی رمز عبور کاربر</button>
     </form>
   )
 }
