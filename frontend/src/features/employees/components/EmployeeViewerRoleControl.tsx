@@ -19,15 +19,14 @@ export default function EmployeeViewerRoleControl({ employee, busy, onSave }: {
   }
 
   return (
-    <form aria-label="مدیریت نقش Viewer" onSubmit={submit} className="mt-4 flex flex-col gap-3 border-t border-line pt-4">
-      <h3 className="font-bold">مدیریت نقش Viewer</h3>
+    <form aria-label="مدیریت نقش Viewer" onSubmit={submit} className="flex flex-col gap-1.5">
       <p className="text-muted">نقش کارمند (Employee) حفظ می‌شود. دسترسی گزارش‌های مدیریتی مرتبط با Viewer تغییر می‌کند.</p>
       <p>وضعیت Viewer: {enabled ? 'فعال' : 'غیرفعال'}</p>
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={confirmed} disabled={disabled} onChange={event => setConfirmed(event.target.checked)} />
         {enabled ? 'حذف نقش Viewer را تأیید می‌کنم' : 'افزودن نقش Viewer را تأیید می‌کنم'}
       </label>
-      <button type="submit" disabled={disabled || !confirmed} className="min-h-10 rounded-lg border border-line px-3 text-sm font-semibold text-ink disabled:opacity-50">
+      <button type="submit" disabled={disabled || !confirmed} className={`min-h-11 self-start rounded-lg px-4 text-sm font-semibold disabled:opacity-50 ${enabled ? 'border border-line bg-surface text-negative hover:not-disabled:bg-raised' : 'bg-coral text-slate-950 hover:not-disabled:brightness-95'}`}>
         {enabled ? 'حذف نقش Viewer' : 'افزودن نقش Viewer'}
       </button>
     </form>

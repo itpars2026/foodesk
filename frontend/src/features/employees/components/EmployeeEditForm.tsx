@@ -12,8 +12,9 @@ function optionValue(number: string, options: ProfileOption[]) {
 
 const inputClass = 'min-h-12 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink lg:min-h-10 disabled:opacity-60'
 
-export default function EmployeeEditForm({ employee, busy, onSave }: {
+export default function EmployeeEditForm({ employee, isSelf, busy, onSave }: {
   employee: EmployeeSearchResult
+  isSelf: boolean
   busy: boolean
   onSave: (payload: EmployeeUpdate) => Promise<void>
 }) {
@@ -31,7 +32,7 @@ export default function EmployeeEditForm({ employee, busy, onSave }: {
   if (lastName.trim() !== employee.last_name) payload.last_name = lastName.trim()
   if (building !== (employee.building_number ?? '')) payload.building_number = building
   if (department !== (employee.department_number ?? '')) payload.department_number = department
-  const statusChanged = active !== employee.is_active
+  const statusChanged = !isSelf && active !== employee.is_active
   if (statusChanged) payload.is_active = active
   const validOptions = (payload.building_number === undefined || buildings.some(option => option.number === building)) &&
     (payload.department_number === undefined || departments.some(option => option.number === department))
@@ -46,16 +47,15 @@ export default function EmployeeEditForm({ employee, busy, onSave }: {
   }
 
   return (
-    <form aria-label="ویرایش کاربر" onSubmit={submit} className="mt-4 flex flex-col gap-3 border-t border-line pt-4">
-      <h3 className="font-bold">ویرایش کاربر</h3>
-      <label className="flex flex-col gap-2">کد پرسنلی کاربر
+    <form aria-label="ویرایش کاربر" onSubmit={submit} className="flex flex-col gap-1.5">
+      <label className="flex flex-col gap-1.5">کد پرسنلی کاربر
         <input className={inputClass} value={employee.personnel_number} readOnly />
       </label>
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <label className="flex flex-col gap-2">نام
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <label className="flex flex-col gap-1.5">نام
           <input className={inputClass} maxLength={150} value={firstName} disabled={disabled} onChange={event => setFirstName(event.target.value)} />
         </label>
-        <label className="flex flex-col gap-2">نام خانوادگی
+        <label className="flex flex-col gap-1.5">نام خانوادگی
           <input className={inputClass} maxLength={150} value={lastName} disabled={disabled} onChange={event => setLastName(event.target.value)} />
         </label>
         <ProfileSelect id="managed-employee-building" label="شماره ساختمان" value={optionValue(building, buildings)} currentNumber={building || null} options={buildings} disabled={disabled || options.isFetching || options.isError || !options.data} onChange={value => {
@@ -69,17 +69,18 @@ export default function EmployeeEditForm({ employee, busy, onSave }: {
       </div>
       {options.isFetching && <p role="status" className="text-muted">در حال دریافت ساختمان‌ها و دپارتمان‌ها…</p>}
       {options.isError && <div><p role="alert" className="text-negative">دریافت ساختمان‌ها و دپارتمان‌ها ناموفق بود.</p><button type="button" disabled={disabled} onClick={() => void options.refetch()}>دریافت مجدد گزینه‌ها</button></div>}
-      <label className="flex flex-col gap-2">وضعیت جدید حساب
-        <select className={inputClass} value={active ? 'active' : 'inactive'} disabled={disabled} onChange={event => { setActive(event.target.value === 'active'); setConfirmed(false) }}>
+      <label className="flex flex-col gap-1.5">وضعیت جدید حساب
+        <select className={inputClass} value={(isSelf ? employee.is_active : active) ? 'active' : 'inactive'} disabled={disabled || isSelf} onChange={event => { setActive(event.target.value === 'active'); setConfirmed(false) }}>
           <option value="active">فعال</option>
           <option value="inactive">غیرفعال</option>
         </select>
       </label>
+      {isSelf && <p className="text-muted">امکان غیرفعال کردن حساب خودتان وجود ندارد.</p>}
       {statusChanged && <div className="rounded-lg border border-line p-3">
         <p>{active ? 'با فعال‌سازی، کاربر دوباره امکان ورود خواهد داشت.' : 'با غیرفعال‌سازی، امکان ورود کاربر قطع می‌شود؛ رزروهای گذشته و آینده حفظ می‌شوند.'}</p>
         <label className="mt-2 flex items-center gap-2"><input type="checkbox" checked={confirmed} disabled={disabled} onChange={event => setConfirmed(event.target.checked)} /> تغییر وضعیت حساب را تأیید می‌کنم</label>
       </div>}
-      <button type="submit" disabled={!canSave} className="min-h-11 rounded-lg bg-accent px-5 font-semibold text-[var(--accent-contrast)] disabled:opacity-50">{busy ? 'در حال ذخیره…' : 'ذخیره اطلاعات کاربر'}</button>
+      <button type="submit" disabled={!canSave} className="min-h-11 self-start rounded-lg bg-accent px-4 text-sm font-semibold text-[var(--accent-contrast)] disabled:opacity-50">{busy ? 'در حال ذخیره…' : 'ذخیره اطلاعات کاربر'}</button>
     </form>
   )
 }

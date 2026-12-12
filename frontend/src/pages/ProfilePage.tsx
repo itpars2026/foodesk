@@ -153,7 +153,7 @@ export default function ProfilePage({ user }: { user: User }) {
           onToggle={() => setExpandedSection((section) => section === 'manage-employees' ? null : 'manage-employees')}
           icon={<Users aria-hidden="true" size={18} />}
         >
-          <LazyEmployeeManagementPanel />
+          <LazyEmployeeManagementPanel currentUserId={user.id} />
         </ProfileSection>
       )}
 

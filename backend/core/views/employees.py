@@ -85,6 +85,9 @@ class EmployeeViewSet(
         # Recheck the target after acquiring the database row lock.
         self.check_object_permissions(self.request, employee)
 
+        if employee.pk == self.request.user.pk and serializer.validated_data.get('is_active') is False:
+            raise PermissionDenied('You cannot deactivate your own account.')
+
         serializer.instance = employee
 
         profile = employee.profile
