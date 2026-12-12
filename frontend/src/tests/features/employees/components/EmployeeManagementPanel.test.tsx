@@ -166,7 +166,7 @@ describe('employee edit form', () => {
   })
 })
 
-async function openPasswordResetEmployee(reject = false, allowed = true) {
+async function openPasswordResetEmployee(reject: boolean | string[] = false, allowed = true) {
   let current = { ...employee, capabilities: { ...employee.capabilities, can_reset_password: allowed } }
   const writes: unknown[] = []
   server.use(
@@ -174,7 +174,7 @@ async function openPasswordResetEmployee(reject = false, allowed = true) {
     http.post('*/api/v1/employees/2/reset-password', async ({ request }) => {
       const payload = await request.json()
       writes.push(payload)
-      if (reject) return HttpResponse.json({ new_password: ['Rejected secret: Example-Password!42'] }, { status: 400 })
+      if (reject) return HttpResponse.json({ new_password: Array.isArray(reject) ? reject : ['Rejected secret: Example-Password!42'] }, { status: 400 })
       current = { ...current, must_change_password: true }
       return new HttpResponse(null, { status: 204 })
     }),
@@ -215,6 +215,33 @@ describe('employee password reset form', () => {
     expect(within(resetForm()).getByLabelText('رمز عبور موقت جدید')).toHaveValue('')
     expect(within(resetForm()).getByLabelText('تکرار رمز عبور موقت')).toHaveValue('')
     expect(screen.getByText('بله')).toBeInTheDocument()
+  })
+
+  it.each(['1234', '۱۲۳۴', '١٢٣٤'])('blocks numeric-only passwords locally (%s)', async password => {
+    const { user, writes } = await openPasswordResetEmployee()
+    await user.type(within(resetForm()).getByLabelText('رمز عبور موقت جدید'), password)
+    await user.type(within(resetForm()).getByLabelText('تکرار رمز عبور موقت'), password)
+    await user.click(within(resetForm()).getByRole('checkbox'))
+    const submit = within(resetForm()).getByRole('button', { name: 'بازنشانی رمز عبور کاربر' })
+    expect(submit).toBeDisabled()
+    expect(within(resetForm()).getByRole('alert')).toHaveTextContent('رمز عبور نباید فقط شامل عدد باشد.')
+    await user.click(submit)
+    expect(writes).toEqual([])
+  })
+
+  it('shows known validation messages without displaying unknown server text', async () => {
+    const { user, writes } = await openPasswordResetEmployee([
+      'این رمز عبور بسیار رایج است.',
+      'This password is too short. It must contain at least 8 characters.',
+      'Rejected secret: Example-Password!42',
+    ])
+    await enterResetPassword(user)
+    await user.click(within(resetForm()).getByRole('checkbox'))
+    await user.click(within(resetForm()).getByRole('button', { name: 'بازنشانی رمز عبور کاربر' }))
+    expect(await screen.findByText(/رمز عبور انتخاب‌شده بیش از حد رایج است/)).toBeInTheDocument()
+    expect(screen.getByText(/رمز عبور باید حداقل ۸ کاراکتر باشد/)).toBeInTheDocument()
+    expect(screen.queryByText(/Rejected secret/)).not.toBeInTheDocument()
+    expect(writes).toHaveLength(1)
   })
 
   it('clears password fields on failure without exposing raw errors or retrying', async () => {

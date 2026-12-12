@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Search } from 'lucide-react'
 import { getApiMessage } from '@/utils/errors'
+import { getEmployeePasswordError } from '../passwordErrors'
 import { useEmployeeMutations } from '../hooks/useEmployeeMutations'
 import type { EmployeePasswordReset, EmployeeUpdate } from '../api'
 import EmployeeEditForm from './EmployeeEditForm'
@@ -41,9 +42,8 @@ export default function EmployeeManagementPanel({ currentUserId }: { currentUser
       if (!mutations.canUpdateUI()) return
       if (outcome === 'saved') setMessage('رمز عبور بازنشانی شد. کاربر باید در ورود بعدی رمز خود را تغییر دهد.')
       if (outcome === 'busy') setError('عملیات دیگری در حال انجام است.')
-    } catch {
-      // Do not display raw password-related errors or request details.
-      if (mutations.canUpdateUI()) setError('بازنشانی رمز تأیید نشد. وضعیت حساب را بررسی کنید و در صورت نیاز با رمز معتبر دیگری اقدام کنید.')
+    } catch (failure) {
+      if (mutations.canUpdateUI()) setError(getEmployeePasswordError(failure))
     }
   }
 
@@ -122,7 +122,7 @@ export default function EmployeeManagementPanel({ currentUserId }: { currentUser
       )}
       {mutations.busy && <p role="status" className="text-sm text-muted">در حال ذخیره اطلاعات کاربر…</p>}
       {message && <p role="status" className="text-sm text-positive">{message}</p>}
-      {error && <p role="alert" className="text-sm text-negative">{error}</p>}
+      {error && <p role="alert" className="whitespace-pre-line text-sm text-negative">{error}</p>}
       {selected && query.ready && (
         <section aria-label="اطلاعات کاربر انتخاب‌شده" className="rounded-lg border border-line bg-raised p-3 text-sm text-ink">
           <h3 className="mb-3 font-bold">اطلاعات کاربر انتخاب‌شده</h3>

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
+import { isNumericOnlyPassword } from '@/utils/password'
 import type { EmployeePasswordReset, EmployeeSearchResult } from '../api'
 
 const inputClass = 'min-h-12 w-full rounded-lg border border-line bg-surface px-3 text-sm text-ink lg:min-h-10 disabled:opacity-60'
@@ -14,7 +15,8 @@ export default function EmployeePasswordResetForm({ employee, busy, onReset }: {
   const [confirmed, setConfirmed] = useState(false)
   const disabled = busy || !employee.capabilities.can_reset_password
   const mismatch = confirmation.length > 0 && password !== confirmation
-  const canSubmit = !disabled && confirmed && password.length > 0 && password === confirmation && password.length <= 128
+  const numericOnly = isNumericOnlyPassword(password)
+  const canSubmit = !numericOnly && !disabled && confirmed && password.length > 0 && password === confirmation && password.length <= 128
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -36,6 +38,7 @@ export default function EmployeePasswordResetForm({ employee, busy, onReset }: {
       <label className="flex flex-col gap-2">تکرار رمز عبور موقت
         <input type="password" autoComplete="new-password" maxLength={128} className={inputClass} value={confirmation} disabled={disabled} onChange={event => { setConfirmation(event.target.value); setConfirmed(false) }} />
       </label>
+      {numericOnly && <p role="alert" className="text-negative">رمز عبور نباید فقط شامل عدد باشد. لطفاً از ترکیب حروف و اعداد استفاده کنید.</p>}
       {mismatch && <p role="alert" className="text-negative">رمز عبور و تکرار آن یکسان نیستند.</p>}
       <label className="flex items-center gap-2">
         <input type="checkbox" checked={confirmed} disabled={disabled} onChange={event => setConfirmed(event.target.checked)} />
