@@ -21,6 +21,8 @@ class IsHRFoodOrSuperAdmin(BasePermission):
         'search': 'core.view_customuser',
         'retrieve': 'core.view_customuser',
         'create': 'core.add_customuser',
+        'buildings': 'core.add_customuser',
+        'departments': 'core.add_customuser',
         'partial_update': 'core.change_customuser',
         'reset_password': 'core.change_customuser',
         'viewer_role': 'core.change_customuser',
@@ -54,7 +56,7 @@ class IsHRFoodOrSuperAdmin(BasePermission):
 
         required = cls.EMPLOYEE_ACTION_PERMISSIONS.get(action)
 
-        if action in ('reset_password', 'viewer_role'):
+        if action in ('reset_password', 'viewer_role', 'buildings', 'departments'):
             if is_hr_food is None:
                 is_hr_food = user.groups.filter(name=HR_FOOD_ROLE).exists()
 

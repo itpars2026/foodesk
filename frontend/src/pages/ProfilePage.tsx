@@ -3,14 +3,14 @@ import { useProfileDetailsForm } from '@/features/profile/hooks/useProfileDetail
 import { usePasswordChange } from '@/features/profile/hooks/usePasswordChange'
 import { useEmployeeCreation } from '@/features/profile/hooks/useEmployeeCreation'
 
-import { hasPermission, canCreateEmployee as hasEmployeeCreatePermission } from '@/app/permissions'
+import { hasPermission, canCreateOrganizationReference, canCreateEmployee as hasEmployeeCreatePermission } from '@/app/permissions'
 import { useState } from 'react'
 import { useProfileSubmissionGuard } from '@/features/profile/hooks/useProfileSubmissionGuard'
 import { KeyRound, UserRound, UserRoundPlus, Users } from 'lucide-react'
 
 import ProfileDetailsForm from '@/features/profile/components/ProfileDetailsForm'
 import PasswordChangeForm from '@/features/profile/components/PasswordChangeForm'
-import EmployeeCreateForm from '@/features/profile/components/EmployeeCreateForm'
+import EmployeeCreationPanel from '@/features/profile/components/EmployeeCreationPanel'
 import type { User } from '@/api/types'
 import { useBranding } from '@/app/branding'
 import SubsidyPreferencesPanel from '@/features/subsidy/components/SubsidyPreferencesPanel'
@@ -136,12 +136,12 @@ export default function ProfilePage({ user }: { user: User }) {
       {canCreateEmployee && (
         <ProfileSection
           id="create-employee"
-          title="افزودن کاربر"
+          title="افزودن"
           expanded={expandedSection === 'create-employee'}
           onToggle={() => setExpandedSection((section) => section === 'create-employee' ? null : 'create-employee')}
           icon={<UserRoundPlus aria-hidden="true" size={18} />}
         >
-          <EmployeeCreateForm form={employeeForm} options={options} />
+          <EmployeeCreationPanel form={employeeForm} options={options} guard={guard} canCreateReferences={canCreateOrganizationReference(user)} />
         </ProfileSection>
       )}
 

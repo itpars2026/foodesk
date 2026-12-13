@@ -303,3 +303,62 @@ class EmployeeManagementSecurityTests(TestCase):
 
         self.other_hr.refresh_from_db()
         self.assertFalse(self.other_hr.is_active)
+
+
+class EmployeeOrganizationAPITests(TestCase):
+    def test_hr_can_create_references_and_named_employee(self):
+        self.client.force_login(create_hr_food_user())
+        for endpoint, model, number in (
+            ('employee-buildings', Building, '02105'),
+            ('employee-departments', Department, '009'),
+        ):
+            response = self.client.post(reverse(endpoint), {'number': number})
+            self.assertEqual(response.status_code, 201, response.content)
+            reference = model.objects.get(number=number)
+            self.assertTrue(reference.is_active)
+            self.assertEqual(response.json(), {'id': reference.pk, 'number': number})
+        response = self.client.post(
+            reverse('employee-list'),
+            {
+                'personnel_number': '1000001',
+                'national_id': '0012345678',
+                'building_number': '02105',
+                'department_number': '009',
+                'first_name': 'Ali',
+                'last_name': 'Ahmadi',
+            },
+        )
+        self.assertEqual(response.status_code, 201, response.content)
+        employee = CustomUser.objects.get(username='1000001')
+        self.assertEqual((employee.first_name, employee.last_name), ('Ali', 'Ahmadi'))
+        self.assertTrue(employee.check_password('0012345678'))
+
+    def test_duplicate_inactive_and_invalid_references_are_rejected(self):
+        self.client.force_login(create_hr_food_user())
+        for endpoint, model, number, long_number in (
+            ('employee-buildings', Building, '02105', '123456'),
+            ('employee-departments', Department, '009', '1234'),
+        ):
+            model.objects.create(number=number, is_active=False)
+            for invalid in (number, long_number, ''):
+                response = self.client.post(reverse(endpoint), {'number': invalid})
+                self.assertEqual(response.status_code, 400, response.content)
+            self.assertFalse(model.objects.get(number=number).is_active)
+            self.assertEqual(model.objects.count(), 1)
+
+    def test_custom_create_permission_does_not_grant_reference_creation(self):
+        user = CustomUser.objects.create_user(username='reference-operator', must_change_password=False)
+        user.user_permissions.add(Permission.objects.get(content_type__app_label='core', codename='add_customuser'))
+        self.client.force_login(user)
+        for endpoint in ('employee-buildings', 'employee-departments'):
+            response = self.client.post(reverse(endpoint), {'number': '123'})
+            self.assertEqual(response.status_code, 403, response.content)
+        self.assertFalse(Building.objects.exists())
+        self.assertFalse(Department.objects.exists())
+
+    def test_superuser_can_create_references(self):
+        user = CustomUser.objects.create_user(username='reference-admin', is_superuser=True, is_staff=True)
+        self.client.force_login(user)
+        for endpoint in ('employee-buildings', 'employee-departments'):
+            response = self.client.post(reverse(endpoint), {'number': '123'})
+            self.assertEqual(response.status_code, 201, response.content)

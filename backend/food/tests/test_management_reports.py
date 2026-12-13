@@ -523,9 +523,9 @@ class ManagementReportTests(TestCase):
         self.assertEqual(
             [(row[0], row[1], row[2]) for row in rows[1:]],
             [
-                (format_jalali_date(first_day.date), '02', 2),
-                (format_jalali_date(first_day.date), '07', 10),
-                (format_jalali_date(second_day.date), '02', 1),
+                (format_jalali_date(first_day.date), '02', '0002'),
+                (format_jalali_date(first_day.date), '07', '0010'),
+                (format_jalali_date(second_day.date), '02', '0001'),
             ],
         )
 
@@ -561,14 +561,14 @@ class ManagementReportTests(TestCase):
         delivery_rows = list(workbook['تحویل ساختمان‌ها'].values)
         self.assertEqual(delivery_rows[0][-5:], ('Side A', 'Side B', 'Drink A', 'Drink B', 'وضعیت رزرو'))
 
-        # Building and department remain text; personnel is numeric.
+        # Identifiers preserve their original leading zeros.
         for column in (2, 4):
             self.assertEqual(sheet.cell(2, column).data_type, 's')
             self.assertEqual(sheet.cell(2, column).number_format, '@')
 
-        self.assertEqual(sheet.cell(2, 3).data_type, 'n')
-        self.assertEqual(sheet.cell(2, 3).value, 2)
-        self.assertEqual(sheet.cell(2, 3).number_format, '#,##0')
+        self.assertEqual(sheet.cell(2, 3).data_type, 's')
+        self.assertEqual(sheet.cell(2, 3).value, '0002')
+        self.assertEqual(sheet.cell(2, 3).number_format, 'General')
 
         subsidy = workbook['وضعیت سوبسید']
         self.assertEqual(

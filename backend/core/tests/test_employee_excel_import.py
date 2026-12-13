@@ -11,7 +11,7 @@ from openpyxl import Workbook
 from core.models import Building, CustomUser, Department
 
 
-def _save_employee_workbook(path, rows, *, national_id_as_text=True):
+def _save_employee_workbook(path, rows, *, national_id_as_text=True, names=False):
     workbook = Workbook()
     sheet = workbook.active
     sheet.title = 'Employees'
@@ -22,6 +22,7 @@ def _save_employee_workbook(path, rows, *, national_id_as_text=True):
             'building_number',
             'department_number',
             'is_active',
+            *(['first_name', 'last_name'] if names else []),
         ]
     )
 
@@ -29,7 +30,7 @@ def _save_employee_workbook(path, rows, *, national_id_as_text=True):
         sheet.append(row)
 
         national_id_cell = sheet.cell(row=sheet.max_row, column=2)
-        if national_id_as_text:
+        if national_id_as_text and national_id_cell.value is not None:
             national_id_cell.number_format = '@'
             national_id_cell.data_type = 's'
 
@@ -267,7 +268,7 @@ class EmployeeExcelImportTests(TestCase):
             path,
             [
                 ['001001', '0098765432', '02', '200', False],
-                ['001002', '0012345678', '99999', '100', True],
+                ['001002', '0012345678', '999999', '100', True],
             ],
         )
 
@@ -287,3 +288,66 @@ class EmployeeExcelImportTests(TestCase):
         self.assertTrue(employee.is_active)
         self.assertEqual(employee.password, original_password_hash)
         self.assertFalse(CustomUser.objects.filter(username='001002').exists())
+
+    def test_missing_references_and_optional_names(self):
+        path = self.tmp_path / 'employees.xlsx'
+        _save_employee_workbook(
+            path,
+            [
+                ['001001', '0012345678', '99999', '999', True, 'Ali', 'Ahmadi'],
+                ['001002', '0098765432', '99999', '999', True, '', ''],
+            ],
+            names=True,
+        )
+        call_command('import_employees', path, dry_run=True, stdout=StringIO())
+        self.assertFalse(Building.objects.filter(number='99999').exists())
+        call_command('import_employees', path, stdout=StringIO())
+        user = CustomUser.objects.get(username='001001')
+        self.assertEqual((user.first_name, user.last_name), ('Ali', 'Ahmadi'))
+        self.assertEqual(user.profile.building.number, '99999')
+        self.assertEqual(user.profile.department.number, '999')
+        self.assertEqual(Building.objects.filter(number='99999').count(), 1)
+        self.assertTrue(user.groups.filter(name='Employee').exists())
+        original_hash = user.password
+        _save_employee_workbook(
+            path,
+            [
+                ['001001', None, '99999', '999', True, '', 'New'],
+            ],
+            names=True,
+        )
+        call_command('import_employees', path, stdout=StringIO())
+        user.refresh_from_db()
+        self.assertEqual((user.first_name, user.last_name), ('Ali', 'New'))
+        self.assertEqual(user.password, original_hash)
+
+    def test_inactive_reference_rejected(self):
+        Building.objects.filter(number='01').update(is_active=False)
+        path = self.tmp_path / 'employees.xlsx'
+        _save_employee_workbook(path, [['001001', '0012345678', '01', '999', True]])
+        with self.assertRaisesRegex(CommandError, 'Building is inactive'):
+            call_command('import_employees', path, stdout=StringIO())
+        self.assertFalse(Department.objects.filter(number='999').exists())
+
+    def test_missing_national_id_for_new_user_rejected(self):
+        path = self.tmp_path / 'employees.xlsx'
+        _save_employee_workbook(path, [['001001', None, '01', '100', True]])
+        with self.assertRaisesRegex(CommandError, 'national_id is required'):
+            call_command('import_employees', path, dry_run=True, stdout=StringIO())
+
+    def test_reimport_query_count_does_not_scale_with_rows(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        path = self.tmp_path / 'employees.xlsx'
+        rows = [[f'90{i:04d}', '0012345678', '01', '100', True] for i in range(30)]
+        _save_employee_workbook(path, rows)
+        call_command('import_employees', path, stdout=StringIO())
+        _save_employee_workbook(path, rows[:1])
+        with CaptureQueriesContext(connection) as small:
+            call_command('import_employees', path, stdout=StringIO())
+        _save_employee_workbook(path, rows)
+        with CaptureQueriesContext(connection) as large:
+            call_command('import_employees', path, stdout=StringIO())
+        self.assertLessEqual(len(large), len(small) + 1)
+        self.assertFalse(any(q['sql'].lstrip().upper().startswith(('UPDATE', 'INSERT')) for q in large))

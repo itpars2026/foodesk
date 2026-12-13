@@ -9,7 +9,7 @@ from common.jalali import jalali_month_bounds, jalali_month_index
 from core.models import MonthlySubsidyPreference, Profile
 from core.roles import EMPLOYEE_ROLE, HR_FOOD_ROLE, VIEWER_ROLE
 from core.services.subsidies import subsidy_deadline
-from food.excel.exports.daily_helpers import excel_personnel_number, format_sheet, key_sort
+from food.excel.exports.daily_helpers import excel_personnel_number, format_sheet, key_sort, safe_label
 from food.models import Reservation
 
 
@@ -45,12 +45,14 @@ def _employees():
             'pk',
             'personnel_number',
             'user_id',
+            'user__first_name',
+            'user__last_name',
         ),
     )
     employees.sort(key=lambda row: key_sort(row[1]))
 
-    profile_ids = [profile_id for profile_id, _, _ in employees]
-    user_ids = [user_id for _, _, user_id in employees]
+    profile_ids = [profile_id for profile_id, _, _, _, _ in employees]
+    user_ids = [user_id for _, _, user_id, _, _ in employees]
 
     return employees, profile_ids, user_ids, regular_user_ids
 
@@ -109,6 +111,9 @@ def _ordered_users(user_ids, latest_day, historical_months):
 
 def _write_rows(subsidy_sheet, latest_index, employees, data, regular_user_ids):
     preferences, historical_months, ordered_users_by_month = data
+
+    show_names = False
+
     if historical_months:
         first_index = min(historical_months)
 
@@ -118,7 +123,7 @@ def _write_rows(subsidy_sheet, latest_index, employees, data, regular_user_ids):
 
             ordered_user_ids = ordered_users_by_month.get((year, month), set())
 
-            for profile_id, personnel, user_id in employees:
+            for profile_id, personnel, user_id, first_name, last_name in employees:
                 if user_id not in regular_user_ids and user_id not in ordered_user_ids:
                     continue
 
@@ -129,13 +134,23 @@ def _write_rows(subsidy_sheet, latest_index, employees, data, regular_user_ids):
                 else:
                     status = 'پرداخت آزاد'
 
+                show_names |= bool(str(first_name or '').strip() or str(last_name or '').strip())
+
                 subsidy_sheet.append(
                     [
                         excel_personnel_number(personnel),
                         f'{year:04d}/{month:02d}',
                         status,
+                        safe_label(first_name),
+                        safe_label(last_name),
                     ]
                 )
+
+    if show_names:
+        subsidy_sheet.cell(row=1, column=4, value='نام')
+        subsidy_sheet.cell(row=1, column=5, value='نام خانوادگی')
+    else:
+        subsidy_sheet.delete_cols(4, amount=2)
 
 
 def write_subsidy_sheet(workbook):
@@ -157,7 +172,7 @@ def write_subsidy_sheet(workbook):
 
     employees, profile_ids, user_ids, regular_user_ids = _employees()
 
-    eligible_profiles = {profile_id for profile_id, _, user_id in employees if user_id in regular_user_ids}
+    eligible_profiles = {profile_id for profile_id, _, user_id, _, _ in employees if user_id in regular_user_ids}
 
     preferences, historical_months = _preferences(
         profile_ids,

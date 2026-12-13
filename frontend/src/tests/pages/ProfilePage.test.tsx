@@ -60,7 +60,7 @@ function mockProfile(
 
 async function openCreationForm() {
   const user = userEvent.setup()
-  const trigger = await screen.findByRole('button', { name: 'افزودن کاربر' })
+  const trigger = await screen.findByRole('button', { name: 'افزودن' })
   await user.click(trigger)
   const form = screen.getByRole('region', { name: 'افزودن کاربر' })
   return { user, form, trigger }
@@ -79,7 +79,7 @@ describe('Profile employee creation', () => {
   it('shows the create-employee accordion to hrFood', async () => {
     mockProfile(['hrFood'])
     renderWithQueryClient(<ProfilePage user={sessionUser} />)
-    const trigger = await screen.findByRole('button', { name: 'افزودن کاربر' })
+    const trigger = await screen.findByRole('button', { name: 'افزودن' })
     expect(trigger).toHaveAttribute('aria-expanded', 'false')
     const user = userEvent.setup()
     await user.click(trigger)
@@ -92,7 +92,7 @@ describe('Profile employee creation', () => {
     renderWithQueryClient(<ProfilePage user={sessionUser} />)
 
     expect(
-      await screen.findByRole('button', { name: 'افزودن کاربر' }),
+      await screen.findByRole('button', { name: 'افزودن' }),
     ).toBeInTheDocument()
   })
 
@@ -106,14 +106,14 @@ describe('Profile employee creation', () => {
     ).toBeInTheDocument()
 
     expect(
-      screen.queryByRole('button', { name: 'افزودن کاربر' }),
+      screen.queryByRole('button', { name: 'افزودن' }),
     ).not.toBeInTheDocument()
   })
 
   it('shows the create-employee accordion to superusers', async () => {
     mockProfile([], true)
     renderWithQueryClient(<ProfilePage user={sessionUser} />)
-    expect(await screen.findByRole('button', { name: 'افزودن کاربر' })).toBeInTheDocument()
+    expect(await screen.findByRole('button', { name: 'افزودن' })).toBeInTheDocument()
   })
 
   it('does not show employee creation to ordinary employees', async () => {
@@ -121,7 +121,7 @@ describe('Profile employee creation', () => {
     renderWithQueryClient(<ProfilePage user={sessionUser} />)
     expect(await screen.findByRole('heading', { name: 'پروفایل' })).toBeInTheDocument()
     await waitFor(() => expect(screen.getByRole('button', { name: 'اطلاعات پروفایل' })).toBeInTheDocument())
-    expect(screen.queryByRole('button', { name: 'افزودن کاربر' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'افزودن' })).not.toBeInTheDocument()
   })
 
   it('submits the exact employee payload and resets the form after success', async () => {
@@ -136,12 +136,81 @@ describe('Profile employee creation', () => {
     await user.click(within(form).getByRole('button', { name: 'ایجاد کاربر' }))
     expect(await within(form).findByRole('status')).toHaveTextContent('با موفقیت ایجاد شد')
     expect(bodies).toEqual([{
-      personnel_number: '10245', national_id: '0012345678', building_number: '03', department_number: '04', is_active: true,
+      personnel_number: '10245', national_id: '0012345678', building_number: '03', department_number: '04', is_active: true, first_name: '', last_name: '',
     }])
     expect(within(form).getByRole('textbox', { name: 'کد پرسنلی' })).toHaveValue('')
     expect(within(form).getByRole('textbox', { name: 'کد ملی' })).toHaveValue('')
     expect(within(form).getByRole('combobox', { name: 'شماره ساختمان' })).toHaveValue('')
     expect(within(form).getByRole('combobox', { name: 'شماره دپارتمان' })).toHaveValue('')
+  })
+
+  it('creates both organization references, selects them and preserves employee names', async () => {
+    mockProfile(['hrFood'])
+    const bodies: unknown[] = []
+    server.use(
+      http.post('*/api/v1/employees/buildings', async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json({ id: 8, number: '00008' }, { status: 201 })
+      }),
+      http.post('*/api/v1/employees/departments', async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json({ id: 9, number: '009' }, { status: 201 })
+      }),
+      http.post('*/api/v1/employees', async ({ request }) => {
+        bodies.push(await request.json())
+        return HttpResponse.json({ id: 42 }, { status: 201 })
+      }),
+    )
+    const { queryClient } = renderWithQueryClient(<ProfilePage user={sessionUser} />)
+    const { user, form } = await fillCreationForm()
+    await user.type(within(form).getByLabelText('نام (اختیاری)'), 'Ali')
+    await user.type(within(form).getByLabelText('نام خانوادگی (اختیاری)'), 'Ahmadi')
+    await user.click(screen.getByRole('button', { name: 'افزودن ساختمان' }))
+    await user.type(screen.getByLabelText('شماره ساختمان جدید'), '00008')
+    await user.click(screen.getByRole('button', { name: 'ایجاد ساختمان' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('ساختمان با موفقیت ایجاد شد')
+    await user.click(screen.getByRole('button', { name: 'افزودن دپارتمان' }))
+    await user.type(screen.getByLabelText('شماره دپارتمان جدید'), '009')
+    await user.click(screen.getByRole('button', { name: 'ایجاد دپارتمان' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('دپارتمان با موفقیت ایجاد شد')
+    await user.click(screen.getByRole('button', { name: 'افزودن کاربر' }))
+    const employee = screen.getByRole('region', { name: 'افزودن کاربر' })
+    expect(within(employee).getByLabelText('شماره ساختمان')).toHaveValue('8')
+    expect(within(employee).getByLabelText('شماره دپارتمان')).toHaveValue('9')
+    expect(within(employee).getByLabelText('کد پرسنلی')).toHaveValue('10245')
+    expect(within(employee).getByLabelText('نام (اختیاری)')).toHaveValue('Ali')
+    expect(queryClient.getQueryData(queryKeys.profile.options)).toEqual({
+      buildings: [{ id: 8, number: '00008' }, ...options.buildings],
+      departments: [{ id: 9, number: '009' }, ...options.departments],
+    })
+    await user.click(within(employee).getByRole('button', { name: 'ایجاد کاربر' }))
+    expect(await within(employee).findByRole('status')).toHaveTextContent('با موفقیت ایجاد شد')
+    expect(bodies).toEqual([
+      { number: '00008' }, { number: '009' },
+      { personnel_number: '10245', national_id: '0012345678', building_number: '00008', department_number: '009', is_active: true, first_name: 'Ali', last_name: 'Ahmadi' },
+    ])
+    expect(within(employee).getByLabelText('نام (اختیاری)')).toHaveValue('')
+    expect(within(employee).getByLabelText('نام خانوادگی (اختیاری)')).toHaveValue('')
+  })
+
+  it('does not expose reference creation to a custom employee creator', async () => {
+    mockProfile(['EmployeeOperator'], false, ['core.add_customuser'])
+    renderWithQueryClient(<ProfilePage user={sessionUser} />)
+    await openCreationForm()
+    expect(screen.queryByRole('button', { name: 'افزودن ساختمان' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'افزودن دپارتمان' })).not.toBeInTheDocument()
+  })
+
+  it('preserves the reference number after an API error', async () => {
+    mockProfile(['hrFood'])
+    server.use(http.post('*/api/v1/employees/buildings', () => HttpResponse.json({ number: ['Duplicate'] }, { status: 400 })))
+    renderWithQueryClient(<ProfilePage user={sessionUser} />)
+    const { user } = await openCreationForm()
+    await user.click(screen.getByRole('button', { name: 'افزودن ساختمان' }))
+    await user.type(screen.getByLabelText('شماره ساختمان جدید'), '00008')
+    await user.click(screen.getByRole('button', { name: 'ایجاد ساختمان' }))
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(screen.getByLabelText('شماره ساختمان جدید')).toHaveValue('00008')
   })
 
   it('displays a duplicate personnel-number API error without clearing fields', async () => {
@@ -177,7 +246,7 @@ describe('Profile employee creation', () => {
     expect(screen.getByDisplayValue('1001')).toBeInTheDocument()
 
     expect(
-      screen.getByRole('button', { name: 'افزودن کاربر' }),
+      screen.getByRole('button', { name: 'افزودن' }),
     ).toBeInTheDocument()
 
     expect(sessionRequests).toBe(0)
@@ -243,7 +312,7 @@ describe('Profile subsidy access', () => {
     ).toBeInTheDocument()
 
     expect(
-      screen.queryByRole('button', { name: 'افزودن کاربر' }),
+      screen.queryByRole('button', { name: 'افزودن' }),
     ).not.toBeInTheDocument()
   })
 })

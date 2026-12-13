@@ -23,6 +23,8 @@ def create_employee(
     building_number: str,
     department_number: str,
     is_active: bool = True,
+    first_name: str = '',
+    last_name: str = '',
 ) -> CustomUser:
 
     personnel_number = normalize_personnel_number(personnel_number)
@@ -31,7 +33,13 @@ def create_employee(
     building = validate_building_number(building_number)
     department = validate_department_number(department_number)
 
-    employee = CustomUser(username=personnel_number, is_active=is_active, must_change_password=True)
+    employee = CustomUser(
+        username=personnel_number,
+        is_active=is_active,
+        must_change_password=True,
+        first_name=first_name.strip(),
+        last_name=last_name.strip(),
+    )
 
     employee.set_password(national_id)
     employee.full_clean()

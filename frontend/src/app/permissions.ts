@@ -34,6 +34,12 @@ export function canCreateEmployee(user: User): boolean {
 }
 
 
+export function canCreateOrganizationReference(user: User): boolean {
+  return !user.must_change_password && canCreateEmployee(user) && (
+    user.is_superuser || user.roles.includes('hrFood')
+  )
+}
+
 export function canAccessCatalog(user: User): boolean {
   return isManager(user) ||
     hasPermission(user, 'food.view_menucategory') ||

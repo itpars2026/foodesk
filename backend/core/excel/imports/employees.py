@@ -1,5 +1,4 @@
 from django.core.exceptions import ValidationError
-from django.db import transaction
 
 from dataclasses import dataclass
 from pathlib import Path
@@ -8,13 +7,12 @@ from openpyxl.cell.cell import Cell
 
 from common.excel.cells import cell_text
 from common.excel.workbook import open_workbook, validation_messages
-from core.models import CustomUser
-from core.services import create_employee, update_employee
+from core.models import CustomUser, Profile
+from core.services.employee_import import apply_employee_rows
 from core.validators import (
     normalize_personnel_number,
-    validate_building_number,
-    validate_department_number,
     validate_national_id,
+    validate_reference_number,
 )
 
 EMPLOYEE_SHEET = 'Employees'
@@ -36,6 +34,8 @@ class EmployeeImportRow:
     building_number: str
     department_number: str
     is_active: bool
+    first_name: str = ''
+    last_name: str = ''
 
 
 class WorkbookValidationError(Exception):
@@ -107,17 +107,24 @@ def read_employee_rows(path: Path) -> list[EmployeeImportRow]:
 
         header_values = tuple(_cell_text(cell) for cell in next(sheet.iter_rows(min_row=1, max_row=1)))
 
-        if header_values != EMPLOYEE_HEADERS:
+        while header_values and not header_values[-1]:
+            header_values = header_values[:-1]
+        optional = header_values[len(EMPLOYEE_HEADERS) :]
+        if (
+            header_values[: len(EMPLOYEE_HEADERS)] != EMPLOYEE_HEADERS
+            or any(name not in ('first_name', 'last_name') for name in optional)
+            or len(set(optional)) != len(optional)
+        ):
             raise WorkbookValidationError([f'{EMPLOYEE_SHEET}!1: expected headers {", ".join(EMPLOYEE_HEADERS)}'])
 
         rows: list[EmployeeImportRow] = []
         seen_personnel_numbers: set[str] = set()
 
-        for cells in sheet.iter_rows(min_row=2, max_col=len(EMPLOYEE_HEADERS)):
+        for cells in sheet.iter_rows(min_row=2, max_col=len(header_values)):
             if all(cell.value is None for cell in cells):
                 continue
 
-            row_number = cells[0].row
+            row_number = next(cell.row for cell in cells if cell.value is not None)
 
             try:
                 personnel_number = normalize_personnel_number(
@@ -127,20 +134,29 @@ def read_employee_rows(path: Path) -> list[EmployeeImportRow]:
                     )
                 )
 
+                if len(personnel_number) > Profile._meta.get_field('personnel_number').max_length:
+                    raise ValueError('personnel_number exceeds maximum length')
+                CustomUser._meta.get_field('username').clean(personnel_number, None)
+                names = {name: _cell_text(cells[index]) for index, name in enumerate(header_values) if name in optional}
+                for name, value in names.items():
+                    CustomUser._meta.get_field(name).clean(value, None)
+
                 row = EmployeeImportRow(
                     row_number=row_number,
                     personnel_number=personnel_number,
-                    national_id=_national_id_text(cells[1]),
-                    building_number=_cell_text(cells[2], required=True),
-                    department_number=_cell_text(cells[3], required=True),
+                    national_id=_national_id_text(cells[1]) if cells[1].value not in (None, '') else '',
+                    building_number=validate_reference_number(
+                        _cell_text(cells[2], required=True), field_name='building_number', max_length=5
+                    ),
+                    department_number=validate_reference_number(
+                        _cell_text(cells[3], required=True), field_name='department_number', max_length=3
+                    ),
                     is_active=_cell_boolean(cells[4]),
+                    **names,
                 )
 
                 if personnel_number in seen_personnel_numbers:
                     raise ValueError(f'duplicate personnel_number: {personnel_number}')
-
-                validate_building_number(row.building_number)
-                validate_department_number(row.department_number)
 
                 seen_personnel_numbers.add(personnel_number)
                 rows.append(row)
@@ -163,41 +179,9 @@ def read_employee_rows(path: Path) -> list[EmployeeImportRow]:
         workbook.close()
 
 
-@transaction.atomic
 def import_employees(path: Path, *, dry_run: bool = False) -> int:
     rows = read_employee_rows(path)
-
-    if dry_run:
-        return len(rows)
-
-    errors: list[str] = []
-
-    for row in rows:
-        try:
-            employee = CustomUser.objects.filter(
-                username=row.personnel_number,
-            ).first()
-
-            if employee is None:
-                create_employee(
-                    personnel_number=row.personnel_number,
-                    national_id=row.national_id,
-                    building_number=row.building_number,
-                    department_number=row.department_number,
-                    is_active=row.is_active,
-                )
-            else:
-                update_employee(
-                    employee,
-                    building_number=row.building_number,
-                    department_number=row.department_number,
-                    is_active=row.is_active,
-                )
-
-        except ValidationError as exc:
-            errors.append(f'{EMPLOYEE_SHEET}!{row.row_number}: {_validation_messages(exc)}')
-
-    if errors:
-        raise WorkbookValidationError(errors)
-
-    return len(rows)
+    try:
+        return apply_employee_rows(rows, dry_run=dry_run)
+    except ValidationError as exc:
+        raise WorkbookValidationError(exc.messages) from exc

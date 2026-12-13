@@ -292,3 +292,109 @@ class HistoryExcelPerformanceTests(TestCase):
 
         self.assertEqual(ids, {own.pk})
         self.assertNotIn(other.pk, ids)
+
+    @override_settings(MONTHLY_SUBSIDY_ENABLED=False)
+    def test_history_conditional_name_columns(self):
+        self.make_reservation(self.menus[0])
+
+        with self.assertNumQueries(5):
+            response = self.get_export()
+
+        baseline = self.workbook_values(response)
+
+        cases = (
+            ('', ''),
+            ('Ali', ''),
+            ('', 'Ahmadi'),
+            ('Ali', 'Ahmadi'),
+            ('   ', '  '),
+            ('=1+1', '@TEST'),
+        )
+
+        for first_name, last_name in cases:
+            with self.subTest(
+                first_name=first_name,
+                last_name=last_name,
+            ):
+                CustomUser.objects.filter(
+                    pk=self.owner.pk,
+                ).update(
+                    first_name=first_name,
+                    last_name=last_name,
+                )
+
+                with self.assertNumQueries(5):
+                    response = self.get_export()
+
+                self.assertEqual(response.status_code, 200)
+
+                workbook = load_workbook(
+                    BytesIO(response.content),
+                    data_only=False,
+                )
+
+                try:
+                    show_names = bool(first_name.strip() or last_name.strip())
+
+                    self.assertEqual(
+                        workbook.sheetnames,
+                        list(baseline),
+                    )
+
+                    for sheet in workbook.worksheets:
+                        old_rows = baseline[sheet.title]
+                        rows = list(sheet.values)
+                        width = len(old_rows[0])
+
+                        self.assertEqual(
+                            len(rows),
+                            len(old_rows),
+                        )
+
+                        self.assertEqual(
+                            [row[:width] for row in rows],
+                            old_rows,
+                        )
+
+                        if not show_names:
+                            self.assertEqual(
+                                sheet.max_column,
+                                width,
+                            )
+                            continue
+
+                        self.assertEqual(
+                            sheet.max_column,
+                            width + 2,
+                        )
+
+                        self.assertEqual(
+                            rows[0][-2:],
+                            ('نام', 'نام خانوادگی'),
+                        )
+
+                        expected_first = "'=1+1" if first_name == '=1+1' else first_name or None
+
+                        expected_last = "'@TEST" if last_name == '@TEST' else last_name or None
+
+                        for row in rows[1:]:
+                            self.assertEqual(
+                                row[-2:],
+                                (
+                                    expected_first,
+                                    expected_last,
+                                ),
+                            )
+
+                        for row in sheet.iter_rows(
+                            min_row=2,
+                            min_col=width + 1,
+                            max_col=width + 2,
+                        ):
+                            for cell in row:
+                                self.assertNotEqual(
+                                    cell.data_type,
+                                    'f',
+                                )
+                finally:
+                    workbook.close()
