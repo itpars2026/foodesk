@@ -1,4 +1,4 @@
-const CACHE_NAME = 'pi-food-shell-v1'
+const CACHE_NAME = 'pi-food-shell-v2'
 const APP_SHELL = [
   '/static/app/manifest.webmanifest',
   '/static/app/icon.svg',
@@ -35,8 +35,10 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/static/app/assets/')) {
     event.respondWith(
       caches.match(request).then((cached) => cached || fetch(request).then((response) => {
-        const copy = response.clone()
-        void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
+        if (response.ok) {
+          const copy = response.clone()
+          void caches.open(CACHE_NAME).then((cache) => cache.put(request, copy))
+        }
         return response
       })),
     )

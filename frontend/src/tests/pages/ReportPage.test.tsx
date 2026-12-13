@@ -381,8 +381,8 @@ describe('Report final count and accordion safety', () => {
     const total = screen.getByText('مجموع رزروها:')
       .parentElement!
 
-    expect(total).toHaveTextContent('۹')
-    expect(total).not.toHaveTextContent('۲۲')
+    expect(total).toHaveTextContent(/مجموع رزروها:\s*۹(?![۰-۹0-9])/)
+    expect(total).not.toHaveTextContent(/مجموع رزروها:\s*۲۲/)
 
     await user.click(building)
 
