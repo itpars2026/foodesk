@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { enterMaintenance } from '@/app/maintenance'
 
 export class ApiError extends Error {
   status: number
@@ -33,6 +34,26 @@ export const apiClient = axios.create({
   baseURL: '/api/v1',
   withCredentials: true,
 })
+
+apiClient.interceptors.response.use(
+  (response) => response,
+  (error: unknown) => {
+    if (
+      axios.isAxiosError(error) &&
+      error.response?.status === 503 &&
+      error.response.headers['x-foodesk-maintenance'] === '1'
+    ) {
+      enterMaintenance()
+
+      return Promise.reject(
+        new ApiError(503, 'سامانه در حال به‌روزرسانی است.'),
+      )
+    }
+
+    return Promise.reject(error)
+  },
+)
+
 
 
 export const SESSION_EXPIRED_EVENT = 'pi-food:session-expired'
