@@ -3,7 +3,7 @@ from rest_framework import serializers
 
 from django.core.exceptions import ValidationError as DjangoValidationError
 
-from core.models import CustomUser
+from core.models import Building, CustomUser, Department
 from core.permissions import IsHRFoodOrSuperAdmin
 from core.roles import EMPLOYEE_ROLE, VIEWER_ROLE
 from core.serializers.common import convert_validation_error
@@ -41,6 +41,8 @@ class EmployeeCreateSerializer(serializers.Serializer):
     building_number = serializers.CharField(max_length=5)
     department_number = serializers.CharField(max_length=3)
     is_active = serializers.BooleanField(default=True)
+    first_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
+    last_name = serializers.CharField(max_length=150, required=False, allow_blank=True)
 
     def create(self, validated_data):
         try:
@@ -228,3 +230,17 @@ class EmployeeViewerRoleResponseSerializer(serializers.Serializer):
         child=serializers.CharField(),
         read_only=True,
     )
+
+
+class BuildingCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Building
+        fields = ('id', 'number')
+        read_only_fields = ('id',)
+
+
+class DepartmentCreateSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Department
+        fields = ('id', 'number')
+        read_only_fields = ('id',)

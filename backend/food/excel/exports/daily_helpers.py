@@ -15,7 +15,7 @@ def safe_label(value):
 def excel_personnel_number(value):
     text = str(value or '')
     # Excel stores numeric values with at most 15 significant digits.
-    if text.isascii() and text.isdecimal() and len(text) <= 15:
+    if text.isascii() and text.isdecimal() and len(text) <= 15 and not text.startswith('0'):
         return int(text)
     return safe_label(text)
 

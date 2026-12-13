@@ -21,6 +21,8 @@ export function useEmployeeCreation(
   const queryClient = useQueryClient()
   const { scope, canUpdateUI, beginSubmission } = guard
 
+  const [employeeFirstName, setEmployeeFirstName] = useState('')
+  const [employeeLastName, setEmployeeLastName] = useState('')
   const [employeeNumber, setEmployeeNumber] = useState('')
   const [employeeNationalId, setEmployeeNationalId] = useState('')
   const [employeeBuilding, setEmployeeBuilding] = useState('')
@@ -70,6 +72,8 @@ export function useEmployeeCreation(
             building_number: selectedBuilding.number,
             department_number: selectedDepartment.number,
             is_active: true,
+            first_name: employeeFirstName.trim(),
+            last_name: employeeLastName.trim(),
           }),
           signal,
         }),
@@ -91,6 +95,8 @@ export function useEmployeeCreation(
       })
 
       if (!canUpdateUI()) return
+      setEmployeeFirstName('')
+      setEmployeeLastName('')
       setEmployeeNumber('')
       setEmployeeNationalId('')
       setEmployeeBuilding('')
@@ -111,6 +117,10 @@ export function useEmployeeCreation(
 
 
   return {
+    employeeFirstName,
+    employeeLastName,
+    setEmployeeFirstName,
+    setEmployeeLastName,
     employeeNumber,
     employeeNationalId,
     employeeBuilding,

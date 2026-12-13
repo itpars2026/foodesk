@@ -98,7 +98,7 @@ def building_snapshot(item):
 
 def _get_reservations(queryset):
     reservations = list(
-        queryset.select_related('menu__food')
+        queryset.select_related('menu__food', 'user')
         .prefetch_related(None)
         .prefetch_related(
             Prefetch(
@@ -377,6 +377,38 @@ def export_full_history(queryset, person_id):
     subsidy_statuses = _get_subsidy_statuses(reservations)
 
     _write_summary(summary, monthly, subsidy_statuses)
+
+    employee = reservations[0].user
+
+    identity_columns = ()
+
+    if str(employee.first_name or '').strip() or str(employee.last_name or '').strip():
+        identity_columns = (
+            ('نام', safe_text(employee.first_name), 23),
+            ('نام خانوادگی', safe_text(employee.last_name), 25),
+        )
+
+    for sheet in (summary, details, versions):
+        first_column = sheet.max_column + 1
+
+        for offset, (label, value, width) in enumerate(identity_columns):
+            column = first_column + offset
+
+            sheet.cell(
+                row=1,
+                column=column,
+                value=label,
+            )
+
+            for row_number in range(2, sheet.max_row + 1):
+                cell = sheet.cell(
+                    row=row_number,
+                    column=column,
+                    value=value,
+                )
+                cell.number_format = '@'
+
+            sheet.column_dimensions[get_column_letter(column)].width = width
 
     _format_workbook(summary, details, versions)
 

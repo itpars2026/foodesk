@@ -137,7 +137,7 @@ class DailySubsidyExcelTests(TestCase):
         self.assertTrue(all(row[2] == 'بدون سفارش' for row in empty_month_rows))
 
         self.assertIn(
-            (20, '1405/07', 'بدون سفارش'),
+            ('0020', '1405/07', 'بدون سفارش'),
             rows,
         )
 
@@ -157,20 +157,20 @@ class DailySubsidyExcelTests(TestCase):
             list(sheet.values),
             [
                 ('کد پرسنلی', 'ماه شمسی', 'وضعیت سوبسید'),
-                (2, '1405/10', 'پرداخت آزاد'),
-                (10, '1405/10', 'بدون سفارش'),
-                (20, '1405/10', 'بدون سفارش'),
-                (2, '1405/09', 'بدون سفارش'),
-                (10, '1405/09', 'پرداخت آزاد'),
-                (20, '1405/09', 'بدون سفارش'),
+                ('0002', '1405/10', 'پرداخت آزاد'),
+                ('0010', '1405/10', 'بدون سفارش'),
+                ('0020', '1405/10', 'بدون سفارش'),
+                ('0002', '1405/09', 'بدون سفارش'),
+                ('0010', '1405/09', 'پرداخت آزاد'),
+                ('0020', '1405/09', 'بدون سفارش'),
             ],
         )
 
-        self.assertEqual(sheet['A2'].data_type, 'n')
+        self.assertEqual(sheet['A2'].data_type, 's')
         self.assertEqual(sheet['B2'].data_type, 's')
         self.assertEqual(
             workbook['جزئیات رزرو']['C2'].data_type,
-            'n',
+            's',
         )
 
         workbook.close()
@@ -222,7 +222,7 @@ class DailySubsidyExcelTests(TestCase):
 
         rows = self.subsidy_rows()
 
-        self.assertNotIn(20, {row[0] for row in rows})
+        self.assertNotIn('0020', {row[0] for row in rows})
         self.assertEqual(len(rows), 4)
 
     def test_employee_viewer_without_orders_is_included(self):
@@ -235,11 +235,11 @@ class DailySubsidyExcelTests(TestCase):
         rows = self.subsidy_rows()
 
         self.assertIn(
-            (20, '1405/10', 'بدون سفارش'),
+            ('0020', '1405/10', 'بدون سفارش'),
             rows,
         )
         self.assertIn(
-            (20, '1405/09', 'بدون سفارش'),
+            ('0020', '1405/09', 'بدون سفارش'),
             rows,
         )
 
@@ -249,17 +249,17 @@ class DailySubsidyExcelTests(TestCase):
         rows = self.subsidy_rows()
 
         self.assertIn(
-            (10, '1405/09', 'پرداخت آزاد'),
+            ('0010', '1405/09', 'پرداخت آزاد'),
             rows,
         )
         self.assertNotIn(
-            (10, '1405/10', 'بدون سفارش'),
+            ('0010', '1405/10', 'بدون سفارش'),
             rows,
         )
 
         self.assertEqual(
-            [row for row in rows if row[0] == 10],
-            [(10, '1405/09', 'پرداخت آزاد')],
+            [row for row in rows if row[0] == '0010'],
+            [('0010', '1405/09', 'پرداخت آزاد')],
         )
 
     def test_inactive_employee_historical_order_is_preserved(self):
@@ -272,8 +272,8 @@ class DailySubsidyExcelTests(TestCase):
         rows = self.subsidy_rows()
 
         self.assertEqual(
-            [row for row in rows if row[0] == 10],
-            [(10, '1405/09', 'پرداخت آزاد')],
+            [row for row in rows if row[0] == '0010'],
+            [('0010', '1405/09', 'پرداخت آزاد')],
         )
 
     def test_inactive_employee_without_orders_is_excluded(self):
@@ -285,7 +285,7 @@ class DailySubsidyExcelTests(TestCase):
 
         rows = self.subsidy_rows()
 
-        self.assertNotIn(20, {row[0] for row in rows})
+        self.assertNotIn('0020', {row[0] for row in rows})
 
     def test_hr_viewer_without_orders_is_included(self):
         self.assign_roles(
@@ -297,7 +297,7 @@ class DailySubsidyExcelTests(TestCase):
         rows = self.subsidy_rows()
 
         self.assertIn(
-            (20, '1405/10', 'بدون سفارش'),
+            ('0020', '1405/10', 'بدون سفارش'),
             rows,
         )
 
@@ -318,7 +318,7 @@ class DailySubsidyExcelTests(TestCase):
             {'1405/09', '1405/10'},
         )
 
-        self.assertNotIn(20, {row[0] for row in rows})
+        self.assertNotIn('0020', {row[0] for row in rows})
 
     def test_export_preserves_financial_and_subsidy_data(self):
         self.assign_roles('0010', VIEWER_ROLE)
@@ -342,12 +342,12 @@ class DailySubsidyExcelTests(TestCase):
         rows = self.subsidy_rows()
 
         self.assertIn(
-            (2, '1405/10', 'پرداخت آزاد'),
+            ('0002', '1405/10', 'پرداخت آزاد'),
             rows,
         )
 
         self.assertIn(
-            (10, '1405/09', 'پرداخت آزاد'),
+            ('0010', '1405/09', 'پرداخت آزاد'),
             rows,
         )
 

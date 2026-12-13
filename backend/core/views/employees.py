@@ -3,14 +3,14 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import PermissionDenied
+from rest_framework.exceptions import PermissionDenied, ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from django.contrib.admin.models import CHANGE, LogEntry
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Exists, OuterRef
 from django.views.decorators.debug import sensitive_variables
 
@@ -27,6 +27,8 @@ from core.serializers import (
 )
 from core.serializers.common import convert_validation_error
 from core.serializers.employees import (
+    BuildingCreateSerializer,
+    DepartmentCreateSerializer,
     EmployeePasswordResetSerializer,
     EmployeeSearchPageSerializer,
     EmployeeSearchQuerySerializer,
@@ -64,6 +66,8 @@ class EmployeeViewSet(
     queryset = CustomUser.objects.having_profile().with_employee_details()
 
     def get_serializer_class(self):
+        if self.action in ('buildings', 'departments'):
+            return super().get_serializer_class()
         if self.action == 'viewer_role':
             return EmployeeViewerRoleUpdateSerializer
         if self.action == 'reset_password':
@@ -310,3 +314,25 @@ class EmployeeViewSet(
         return Response(
             EmployeeViewerRoleResponseSerializer(result).data,
         )
+
+    def _create_organization_reference(self, request):
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            with transaction.atomic():
+                serializer.save()
+        except IntegrityError as exc:
+            if getattr(exc.__cause__, 'sqlstate', None) != '23505':
+                raise
+            raise ValidationError({'number': 'This number already exists.'}) from exc
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+    @extend_schema(request=BuildingCreateSerializer, responses={201: BuildingCreateSerializer})
+    @action(detail=False, methods=['post'], serializer_class=BuildingCreateSerializer)
+    def buildings(self, request):
+        return self._create_organization_reference(request)
+
+    @extend_schema(request=DepartmentCreateSerializer, responses={201: DepartmentCreateSerializer})
+    @action(detail=False, methods=['post'], serializer_class=DepartmentCreateSerializer)
+    def departments(self, request):
+        return self._create_organization_reference(request)

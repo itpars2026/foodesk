@@ -53,6 +53,8 @@ def get_reservation_records(start_date, end_date, holiday_dates):
                     'date': reservation.menu.date,
                     'building': str(building),
                     'personnel': str(personnel),
+                    'first_name': reservation.user.first_name,
+                    'last_name': reservation.user.last_name,
                     'department': str(department),
                     'food': f'{reservation.menu.food.name} ({reservation.menu.category.name})',
                     'status': reservation.status,
@@ -77,6 +79,8 @@ def append_holiday_records(records, holiday_dates):
                     'date': day,
                     'building': '',
                     'personnel': '',
+                    'first_name': '',
+                    'last_name': '',
                     'department': '',
                     'food': food,
                     'status': MenuStatus.HOLIDAY,
@@ -88,6 +92,16 @@ def append_holiday_records(records, holiday_dates):
 
 
 def write_details_sheet(details, records, sides, drinks):
+    name_columns = ()
+
+    if any(
+        str(record.get('first_name') or '').strip() or str(record.get('last_name') or '').strip() for record in records
+    ):
+        name_columns = (
+            ('first_name', 'نام'),
+            ('last_name', 'نام خانوادگی'),
+        )
+
     details.append(
         [
             'روز شمسی',
@@ -99,6 +113,7 @@ def write_details_sheet(details, records, sides, drinks):
             *map(safe_label, sides),
             *map(safe_label, drinks),
             'وضعیت رزرو',
+            *(label for _, label in name_columns),
         ]
     )
     for r in records:
@@ -113,6 +128,7 @@ def write_details_sheet(details, records, sides, drinks):
                 *(r['sides'].get(name, 0) for name in sides),
                 *(r['drinks'].get(name, 0) for name in drinks),
                 menu_status_label(r['status']),
+                *(safe_label(r.get(field)) for field, _ in name_columns),
             ]
         )
 
