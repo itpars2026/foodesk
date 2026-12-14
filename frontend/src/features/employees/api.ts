@@ -15,6 +15,7 @@ export type EmployeeCapabilities = {
   can_edit: boolean
   can_reset_password: boolean
   can_manage_viewer_role: boolean
+  can_manage_groups?: boolean
 }
 
 export type EmployeeSearchResult = Employee & {
@@ -102,5 +103,25 @@ export function updateEmployeeViewerRole(
     method: 'PATCH',
     body: JSON.stringify({ enabled }),
     signal,
+  })
+}
+
+export type EmployeeGroup = {
+  id: number
+  name: string
+  selected: boolean
+  removable: boolean
+}
+
+export type EmployeeGroupsResponse = { id: number; groups: EmployeeGroup[] }
+export type EmployeeGroupChanges = { add_group_ids: number[]; remove_group_ids: number[] }
+
+export function getEmployeeGroups(id: number, signal?: AbortSignal): Promise<EmployeeGroupsResponse> {
+  return api<EmployeeGroupsResponse>(`/employees/${id}/groups`, { signal })
+}
+
+export function updateEmployeeGroups(id: number, payload: EmployeeGroupChanges, signal?: AbortSignal): Promise<EmployeeGroupsResponse> {
+  return api<EmployeeGroupsResponse>(`/employees/${id}/groups`, {
+    method: 'PATCH', body: JSON.stringify(payload), signal,
   })
 }

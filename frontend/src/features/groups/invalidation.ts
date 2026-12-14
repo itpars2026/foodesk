@@ -38,16 +38,36 @@ export async function invalidateGroupDeletion(
     exact: true,
   })
 
-  await invalidateGroupList(client)
+  await Promise.all([
+    invalidateGroupList(client),
+    invalidateFresh(
+      client,
+      queryKeys.employees.searchRoot,
+    ),
+    invalidateFresh(
+      client,
+      [...queryKeys.groups.all, 'employee-memberships'],
+    ),
+  ])
 }
 
 export async function invalidateGroupMembership(
   client: QueryClient,
   groupId: number,
 ): Promise<void> {
-  await invalidateFresh(
-    client,
-    queryKeys.groups.members(groupId),
-    true,
-  )
+  await Promise.all([
+    invalidateFresh(
+      client,
+      queryKeys.groups.members(groupId),
+      true,
+    ),
+    invalidateFresh(
+      client,
+      queryKeys.employees.searchRoot,
+    ),
+    invalidateFresh(
+      client,
+      [...queryKeys.groups.all, 'employee-memberships'],
+    ),
+  ])
 }

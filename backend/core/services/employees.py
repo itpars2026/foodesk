@@ -1,10 +1,11 @@
 from django.contrib.auth.models import Group
 from django.contrib.auth.password_validation import validate_password
-from django.core.exceptions import ValidationError
+from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.views.decorators.debug import sensitive_variables
 
 from core.models import CustomUser, Profile
+from core.permissions import IsHRFoodOrSuperAdmin
 from core.roles import EMPLOYEE_ROLE, VIEWER_ROLE
 from core.services.common import UNSET
 from core.validators import (
@@ -213,3 +214,33 @@ def update_employee_viewer_role(
         employee.groups.remove(viewer_group)
 
     return employee, True
+
+
+@transaction.atomic
+def update_employee_groups(employee: CustomUser, *, actor: CustomUser, add_group_ids, remove_group_ids):
+    # Serialize with other employee mutations and recheck authority after locking.
+    users = CustomUser.objects.select_for_update().filter(pk__in=(actor.pk, employee.pk)).order_by('pk')
+    locked = {user.pk: user for user in users}
+    actor = locked.get(actor.pk)
+    employee = locked.get(employee.pk)
+    if employee is None or not IsHRFoodOrSuperAdmin.can_manage_employee_groups(actor, employee):
+        raise PermissionDenied('Protected account or insufficient permissions.')
+
+    add_ids, remove_ids = set(add_group_ids), set(remove_group_ids)
+    groups = {
+        group.pk: group
+        for group in Group.objects.select_for_update().filter(pk__in=add_ids | remove_ids).order_by('pk')
+    }
+    if set(groups) != add_ids | remove_ids:
+        raise ValidationError('One or more groups no longer exist.')
+    if any(groups[pk].name == EMPLOYEE_ROLE for pk in remove_ids):
+        raise ValidationError('The Employee group cannot be removed.')
+
+    current = set(employee.groups.values_list('pk', flat=True))
+    added = add_ids - current
+    removed = remove_ids & current
+    if added:
+        employee.groups.add(*sorted(added))
+    if removed:
+        employee.groups.remove(*sorted(removed))
+    return employee, sorted(added), sorted(removed)

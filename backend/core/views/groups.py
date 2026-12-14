@@ -5,6 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from django.contrib.auth.models import Group
+from django.db import transaction
 from django.shortcuts import get_object_or_404
 
 from typing import ClassVar
@@ -61,6 +62,7 @@ class GroupViewSet(viewsets.ModelViewSet):
         url_path='members',
         url_name='members',
     )
+    @transaction.atomic
     def members(self, request, pk=None):
         group = self.get_object()
 
@@ -74,7 +76,18 @@ class GroupViewSet(viewsets.ModelViewSet):
         field = serializers.IntegerField(min_value=1)
         user_id = field.run_validation(request.data.get('user_id'))
 
-        user = get_object_or_404(CustomUser, pk=user_id)
+        user = get_object_or_404(
+            CustomUser.objects.select_for_update(),
+            pk=user_id,
+        )
+
+        group = get_object_or_404(
+            Group.objects.select_for_update(),
+            pk=group.pk,
+        )
+
+        if group.name in ROLE_NAMES:
+            raise PermissionDenied('System group membership cannot be changed through this API.')
 
         group.user_set.add(user)
 
@@ -92,13 +105,25 @@ class GroupViewSet(viewsets.ModelViewSet):
         url_path=r'members/(?P<user_id>[0-9]+)',
         url_name='member-detail',
     )
+    @transaction.atomic
     def remove_member(self, request, pk=None, user_id=None):
         group = self.get_object()
 
         if group.name in ROLE_NAMES:
             raise PermissionDenied('System group membership cannot be changed through this API.')
 
-        user = get_object_or_404(CustomUser, pk=user_id)
+        user = get_object_or_404(
+            CustomUser.objects.select_for_update(),
+            pk=user_id,
+        )
+
+        group = get_object_or_404(
+            Group.objects.select_for_update(),
+            pk=group.pk,
+        )
+
+        if group.name in ROLE_NAMES:
+            raise PermissionDenied('System group membership cannot be changed through this API.')
 
         group.user_set.remove(user)
 

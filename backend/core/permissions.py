@@ -75,6 +75,16 @@ class IsHRFoodOrSuperAdmin(BasePermission):
         return self.can_modify_employee_target(request.user, obj)
 
     @staticmethod
+    def can_manage_employee_groups(user, obj, *, has_direct_permissions=None) -> bool:
+        if not (user and user.is_authenticated and user.is_active and user.is_superuser):
+            return False
+        if user.pk == obj.pk or obj.is_superuser:
+            return False
+        if has_direct_permissions is None:
+            has_direct_permissions = obj.user_permissions.exists()
+        return not has_direct_permissions
+
+    @staticmethod
     def can_modify_employee_target(user, obj, *, roles=None, has_direct_permissions=None) -> bool:
         if user.is_superuser:
             return True
