@@ -165,3 +165,66 @@ describe('CatalogPage permission visibility', () => {
       .toHaveLength(0)
   })
 })
+
+describe('Monthly workbook permission visibility', () => {
+  it('allows hrFood to switch between manual and Excel entry', async () => {
+    await renderCatalog({
+      roles: ['hrFood'],
+      permissions: [
+        'food.add_food',
+        'food.add_menu',
+        'food.add_side',
+        'food.add_drink',
+        'food.manage_monthly_pricing',
+      ],
+    })
+
+    const user = userEvent.setup()
+
+    await user.click(
+      screen.getByText('افزودن', { selector: 'summary' })
+    )
+
+    const manual = screen.getByRole('button', {
+      name: 'ثبت دستی',
+    })
+
+    const excel = screen.getByRole('button', {
+      name: 'ورود از اکسل',
+    })
+
+    expect(manual).toHaveAttribute('aria-pressed', 'true')
+    expect(excel).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(excel)
+
+    expect(excel).toHaveAttribute('aria-pressed', 'true')
+    expect(manual).toHaveAttribute('aria-pressed', 'false')
+
+    await user.click(manual)
+
+    expect(manual).toHaveAttribute('aria-pressed', 'true')
+    expect(excel).toHaveAttribute('aria-pressed', 'false')
+  })
+
+  it('hides Excel without monthly pricing permission', async () => {
+    await renderCatalog({
+      roles: ['hrFood'],
+      permissions: ['food.add_menu'],
+    })
+
+    const user = userEvent.setup()
+
+    await user.click(
+      screen.getByText('افزودن', { selector: 'summary' })
+    )
+
+    expect(
+      screen.queryByText('ورود از اکسل')
+    ).not.toBeInTheDocument()
+
+    expect(
+      screen.queryAllByText('ثبت منوی روز').length
+    ).toBeGreaterThan(0)
+  })
+})

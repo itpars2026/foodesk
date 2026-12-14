@@ -1684,3 +1684,82 @@ class MonthlyMenuExcelAPITests(TestCase):
         self.assertEqual(response.status_code, 400)
         self.assertIn('file', response.data)
         self.assert_no_import()
+
+    def test_hr_food_can_import_monthly_menu_workbook(self):
+        from django.contrib.auth.models import Group
+
+        actor = get_user_model().objects.create_user(
+            username='hr-food-excel-operator',
+            password='test-password',
+            must_change_password=False,
+        )
+
+        actor.groups.add(Group.objects.get(name='hrFood'))
+
+        self.assertFalse(actor.is_superuser)
+        self.client.force_authenticate(user=actor)
+
+        response = self.client.get(
+            f'{self.base_url}/template',
+        )
+
+        self.assertEqual(response.status_code, 200)
+
+        preview = self.preview()
+        self.assert_no_import()
+
+        response = self.commit(preview)
+
+        self.assertEqual(
+            response.status_code,
+            200,
+            response.data,
+        )
+
+        self.assertEqual(Menu.objects.count(), 1)
+        self.assertEqual(FoodPrice.objects.count(), 1)
+        self.assertFalse(PricingPeriod.objects.get().is_locked)
+
+        self.assertTrue(PricingAuditLog.objects.filter(actor=actor).exists())
+
+    def test_hr_food_can_lock_but_cannot_unlock_period(self):
+        from django.contrib.auth.models import Group
+
+        actor = get_user_model().objects.create_user(
+            username='hr-food-lock-operator',
+            password='test-password',
+            must_change_password=False,
+        )
+
+        actor.groups.add(Group.objects.get(name='hrFood'))
+        self.client.force_authenticate(user=actor)
+
+        response = self.commit(self.preview())
+        self.assertEqual(response.status_code, 200, response.data)
+
+        period = PricingPeriod.objects.get()
+
+        response = self.client.get(
+            f'{self.base_url}/{period.pk}',
+        )
+        self.assertEqual(response.status_code, 200)
+
+        response = self.client.post(
+            f'{self.base_url}/{period.pk}/lock',
+            {},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 200, response.data)
+
+        period.refresh_from_db()
+        self.assertTrue(period.is_locked)
+
+        response = self.client.post(
+            f'{self.base_url}/{period.pk}/unlock',
+            {'reason': 'Permission regression test'},
+            format='json',
+        )
+        self.assertEqual(response.status_code, 403)
+
+        period.refresh_from_db()
+        self.assertTrue(period.is_locked)

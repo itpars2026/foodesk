@@ -13,6 +13,12 @@ HR_FOOD_CORE_PERMISSIONS = (
     'view_profile',
 )
 
+MONTHLY_PRICING_PERMISSIONS = (
+    'view_monthly_pricing',
+    'manage_monthly_pricing',
+    'lock_monthly_pricing',
+)
+
 HR_FOOD_FOOD_PERMISSIONS = (
     'add_food',
     'change_food',
@@ -27,6 +33,7 @@ HR_FOOD_FOOD_PERMISSIONS = (
     'change_menu',
     'view_menu',
     'view_management_reports',
+    *MONTHLY_PRICING_PERMISSIONS,
 )
 
 VIEWER_FOOD_PERMISSIONS = (
@@ -35,11 +42,6 @@ VIEWER_FOOD_PERMISSIONS = (
     'view_drink',
     'view_menu',
     'view_management_reports',
-)
-MONTHLY_PRICING_PERMISSIONS = (
-    'view_monthly_pricing',
-    'manage_monthly_pricing',
-    'lock_monthly_pricing',
 )
 
 MENU_CATEGORY_PERMISSIONS = (
@@ -53,5 +55,5 @@ MENU_CATEGORY_PERMISSIONS = (
 # Internal Django administration permissions are deliberately excluded.
 ASSIGNABLE_PERMISSIONS = {
     'core': frozenset(HR_FOOD_CORE_PERMISSIONS),
-    'food': frozenset(HR_FOOD_FOOD_PERMISSIONS + MONTHLY_PRICING_PERMISSIONS + MENU_CATEGORY_PERMISSIONS),
+    'food': frozenset(HR_FOOD_FOOD_PERMISSIONS + MENU_CATEGORY_PERMISSIONS),
 }
