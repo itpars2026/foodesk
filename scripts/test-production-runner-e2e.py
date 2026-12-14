@@ -77,7 +77,7 @@ class ProductionRunnerTests(unittest.TestCase):
                 ):
                     self.assertNotIn(forbidden, calls)
 
-    def execute(self, scenario, preflight=False):
+    def execute(self, scenario, preflight=False, previous_worker=False):
         with tempfile.TemporaryDirectory(
             prefix="foodesk-production-e2e-"
         ) as directory:
@@ -99,6 +99,12 @@ class ProductionRunnerTests(unittest.TestCase):
                 path.mkdir(parents=True)
 
             log.touch()
+            (scripts / "release/task-services.sh").write_text(
+                (SOURCE.parent / "release/task-services.sh").read_text()
+            )
+            if previous_worker:
+                (base / "state.worker").write_text("a" * 40 + ":true")
+                (base / "state.redis").touch()
 
             env_file = repo / ".env"
 
@@ -248,6 +254,8 @@ import os
 import sys
 from pathlib import Path
 
+import json
+
 args = sys.argv[1:]
 command = " ".join(args)
 scenario = os.environ["MOCK_SCENARIO"]
@@ -259,6 +267,80 @@ with Path(os.environ["MOCK_LOG"]).open("a") as out:
     out.write("docker " + command + "\n")
 
 version = state.read_text() if state.exists() else old
+worker = state.with_suffix(".worker")
+redis = state.with_suffix(".redis")
+redis_image = "redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3"
+
+if args[0] == "ps":
+    if "name=^/celery$" in args and worker.exists():
+        print("celery")
+    if "name=^/redis$" in args and redis.exists():
+        print("redis")
+    sys.exit(0)
+
+if args[0] == "inspect" and args[-1] in ("celery", "redis"):
+    name = args[-1]
+    path = worker if name == "celery" else redis
+    if not path.exists():
+        sys.exit("MISSING_TASK_CONTAINER")
+    tag, running = worker.read_text().split(":") if name == "celery" else ("", "true")
+    if "compose.project" in command:
+        print("food-reservation")
+    elif "compose.service" in command:
+        print(name)
+    elif "State.Running" in command:
+        print(running)
+    elif "Health.Status" in command:
+        failed = (name == "celery" and tag == sha and scenario == "ordinary_worker_failure")
+        print("unhealthy" if failed else "healthy")
+    elif "{{.Image}}" in command:
+        print(f"sha256:backend-{tag}" if name == "celery" else "sha256:redis-pinned")
+    else:
+        sys.exit("UNKNOWN_TASK_INSPECT")
+    sys.exit(0)
+
+if args[:2] == ["image", "inspect"] and args[-1] == redis_image:
+    if scenario == "ordinary_redis_missing":
+        sys.exit("MOCK_REDIS_IMAGE_MISSING")
+    print("sha256:redis-pinned")
+    sys.exit(0)
+
+if args[0] == "compose" and "config" in args and "--format" in args:
+    target = os.environ["BACKEND_IMAGE_TAG"]
+    backend = f"ghcr.io/itpars2026/foodesk-backend:{target}"
+    print(json.dumps({
+        "name": "food-reservation",
+        "services": {
+            "backend": {"image": backend},
+            "celery": {"image": backend, "container_name": "celery"},
+            "redis": {"image": redis_image, "container_name": "redis"},
+        },
+        "volumes": {"redis_data": {"name": "food-reservation_redis_data"}},
+    }))
+    sys.exit(0)
+
+if args[0] == "compose" and args[-1] == "redis" and "up" in args:
+    assert "--no-recreate" in args
+    if scenario == "ordinary_redis_failure":
+        sys.exit("MOCK_REDIS_START_FAILURE")
+    redis.touch()
+    sys.exit(0)
+
+if args[0] == "compose" and args[-1] == "celery":
+    if "stop" in args:
+        if scenario == "ordinary_worker_stop_failure":
+            sys.exit("MOCK_WORKER_STOP_FAILURE")
+        tag, _ = worker.read_text().split(":")
+        worker.write_text(tag + ":false")
+    elif "rm" in args:
+        assert worker.read_text().endswith(":false")
+        worker.unlink()
+    elif "up" in args:
+        assert redis.exists()
+        worker.write_text(os.environ["BACKEND_IMAGE_TAG"] + ":true")
+    else:
+        sys.exit("UNKNOWN_WORKER_COMMAND")
+    sys.exit(0)
 
 if args[0] == "inspect":
     name = next(
@@ -523,6 +605,13 @@ else:
                 "rc": result.returncode,
                 "output": result.stdout + result.stderr,
                 "calls": log.read_text(),
+                "app_ups": sum(
+                    "compose up" in line and line.endswith("backend frontend")
+                    for line in log.read_text().splitlines()
+                ),
+                "worker": (base / "state.worker").read_text()
+                    if (base / "state.worker").exists() else None,
+                "redis": (base / "state.redis").exists(),
                 "guard": guard.exists(),
                 "env": env_file.read_text(),
                 "maintenance": flag.exists(),
@@ -614,7 +703,7 @@ else:
                 )
 
                 self.assertLessEqual(
-                    result["calls"].count("compose up"), 1
+                    result["app_ups"], 1
                 )
 
     def test_successful_migration_deployment(self):
@@ -698,6 +787,8 @@ else:
         self.assertFalse(result["maintenance"])
         self.assertNotIn("migrate --noinput", result["calls"])
         self.assertNotIn("maintenance on", result["calls"])
+        self.assertEqual(result["worker"], SHA + ":true")
+        self.assertTrue(result["redis"])
 
     def test_release_persistence_failure(self):
         result = self.execute("ordinary_persistence_failure")
@@ -718,7 +809,7 @@ else:
         )
 
         self.assertEqual(
-            result["calls"].count("compose up"), 1
+            result["app_ups"], 1
         )
 
         self.assertIn(
@@ -748,7 +839,7 @@ else:
         )
 
         self.assertEqual(
-            result["calls"].count("compose up"), 1
+            result["app_ups"], 1
         )
 
         self.assertIn(
@@ -890,8 +981,54 @@ else:
         )
 
         self.assertEqual(
-            result["calls"].count("compose up"), 2
+            result["app_ups"], 2
         )
+
+
+    def test_first_release_worker_failure_removes_worker_and_preserves_redis(self):
+        result = self.execute("ordinary_worker_failure")
+        self.assertNotEqual(result["rc"], 0, result["output"])
+        self.assertIn("ROLLBACK_VERIFIED=YES", result["output"])
+        self.assertIsNone(result["worker"])
+        self.assertTrue(result["redis"])
+        self.assertIn("compose rm -f celery", result["calls"])
+
+    def test_existing_worker_rollback_restores_previous_image(self):
+        result = self.execute("ordinary_worker_failure", previous_worker=True)
+        self.assertNotEqual(result["rc"], 0, result["output"])
+        self.assertIn("ROLLBACK_VERIFIED=YES", result["output"])
+        self.assertEqual(result["worker"], "a" * 40 + ":true")
+        self.assertTrue(result["redis"])
+        self.assertNotIn("compose rm -f celery", result["calls"])
+
+    def test_migration_stops_previous_worker_first(self):
+        result = self.execute("success", previous_worker=True)
+        self.assertEqual(result["rc"], 0, result["output"])
+        self.assertEqual(result["worker"], SHA + ":true")
+        self.assertLess(
+            result["calls"].index("compose stop --timeout 120 celery"),
+            result["calls"].index("migrate --noinput"),
+        )
+
+    def test_missing_redis_image_blocks_production_before_mutation(self):
+        result = self.execute("ordinary_redis_missing", previous_worker=True)
+        self.assertNotEqual(result["rc"], 0, result["output"])
+        self.assertIn("Pinned Redis image is missing", result["output"])
+        self.assertNotIn("compose up", result["calls"])
+        self.assertNotIn("compose stop", result["calls"])
+
+    def test_redis_start_failure_does_not_report_success(self):
+        result = self.execute("ordinary_redis_failure")
+        self.assertNotEqual(result["rc"], 0, result["output"])
+        self.assertNotIn("TASK_SERVICES_DEPLOYED=VERIFIED", result["output"])
+        self.assertIsNone(result["worker"])
+
+    def test_worker_stop_failure_blocks_replacement(self):
+        result = self.execute("ordinary_worker_stop_failure", previous_worker=True)
+        self.assertNotEqual(result["rc"], 0, result["output"])
+        self.assertNotIn("compose up", result["calls"])
+        self.assertNotIn("ROLLBACK_VERIFIED=YES", result["output"])
+        self.assertEqual(result["worker"], "a" * 40 + ":true")
 
 
 if __name__ == "__main__":

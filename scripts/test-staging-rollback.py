@@ -53,6 +53,9 @@ migration_started=0
 maintenance_started=0
 deploy_started=1
 
+task_stop_worker() { [[ "$scenario" != worker_stop_failure ]]; }
+task_restore_worker() { [[ "$scenario" != worker_restore_failure ]]; }
+
 compose() {
   echo "COMPOSE_CALLED"
   if [[ "$scenario" == compose_failure ]]; then
@@ -130,7 +133,7 @@ on_exit
                 result.stdout + result.stderr,
             )
 
-            if scenario == "env_restore_failure":
+            if scenario in ("env_restore_failure", "worker_stop_failure"):
                 self.assertEqual(
                     (staging / ".env").read_text(),
                     "STAGING_RELEASE_SHA=NEW\n",
@@ -171,6 +174,17 @@ on_exit
         )
         self.assertIn("APPLICATION_ROLLBACK=FAILED", output)
         self.assertNotIn("COMPOSE_CALLED", output)
+        self.assertNotIn("APPLICATION_ROLLBACK=SUCCESS", output)
+
+    def test_worker_stop_failure_blocks_rollback(self):
+        output = self.run_scenario("worker_stop_failure")
+        self.assertIn("STAGING WORKER STOP FAILED", output)
+        self.assertIn("APPLICATION_ROLLBACK=FAILED", output)
+        self.assertNotIn("COMPOSE_CALLED", output)
+
+    def test_worker_restore_failure_rejected(self):
+        output = self.run_scenario("worker_restore_failure")
+        self.assertIn("ROLLBACK VERIFICATION FAILED", output)
         self.assertNotIn("APPLICATION_ROLLBACK=SUCCESS", output)
 
     def test_compose_failure_rejected(self):
