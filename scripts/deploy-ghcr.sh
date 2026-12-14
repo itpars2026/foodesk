@@ -253,6 +253,14 @@ test "$DB_VOLUME" = food-reservation_postgres_data
 
 echo "PRODUCTION_IDENTITY=VERIFIED"
 
+TASK_PROJECT=food-reservation
+TASK_WORKER=celery
+TASK_REDIS=redis
+# shellcheck source=scripts/release/task-services.sh
+source "$SCRIPT_DIR/release/task-services.sh"
+task_compose() { docker compose "$@"; }
+task_preflight "$NEW_BACKEND" "$OLD_BACKEND_ID"
+
 echo "=== DETECT PRODUCTION DATABASE ROLE STATE ==="
 
 DATABASE_ROLE_STATE="$(docker exec -i db psql \
@@ -490,6 +498,13 @@ on_exit() {
   trap - EXIT
   set +e
 
+  if [[ "$result" -ne 0 && "$DEPLOY_STARTED" -eq 1 ]]; then
+    if ! task_stop_worker; then
+      echo "CRITICAL: Failed worker could not be stopped; manual recovery required"
+      exit "$result"
+    fi
+  fi
+
   if [[ "$result" -ne 0 && "${MIGRATION_STARTED:-0}" -eq 1 ]]; then
     echo "CRITICAL: Migration started; automatic application rollback blocked"
     echo "DATABASE_ROLLBACK=NOT_PERFORMED"
@@ -540,7 +555,8 @@ on_exit() {
           "$CURRENT_BACKEND_ID" == "$OLD_BACKEND_ID" &&
           "$CURRENT_FRONTEND_ID" == "$OLD_FRONTEND_ID" &&
           "$BACKEND_HEALTH" == healthy &&
-          "$FRONTEND_HEALTH" == healthy ]]; then
+          "$FRONTEND_HEALTH" == healthy ]] &&
+          task_restore_worker "$OLD_BACKEND_ID"; then
       echo "ROLLBACK_VERIFIED=YES"
     else
       echo "CRITICAL: Application rollback was not verified"
@@ -597,6 +613,7 @@ if (( BOOTSTRAP_REQUIRED || PENDING_COUNT > 0 )); then
 
   echo "=== STOP APPLICATION WRITERS ==="
 
+  task_stop_worker
   docker compose stop --timeout 60 frontend backend
 
   for service in frontend backend; do
@@ -766,6 +783,9 @@ echo "PRODUCTION_FINANCIAL_GATE=SUCCESS"
 echo "=== DEPLOY APPLICATION ==="
 DEPLOY_STARTED=1
 
+task_stop_worker
+task_start_broker
+
 docker compose up -d \
   --no-deps \
   --no-build \
@@ -785,6 +805,10 @@ done
 
 test "$(docker inspect -f '{{.Image}}' backend)" = "$NEW_BACKEND_ID"
 test "$(docker inspect -f '{{.Image}}' frontend)" = "$NEW_FRONTEND_ID"
+
+task_start_worker "$NEW_BACKEND_ID"
+task_verify_broker
+echo "TASK_SERVICES_DEPLOYED=VERIFIED"
 
 echo "=== PERSIST VERIFIED PRODUCTION RELEASE ==="
 
