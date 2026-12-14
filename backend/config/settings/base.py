@@ -2,6 +2,7 @@ from django.core.exceptions import ImproperlyConfigured
 
 import os
 from pathlib import Path
+from urllib.parse import quote
 
 from config.env import get_csv, get_secret
 from core.branding import (
@@ -162,3 +163,32 @@ UNFOLD = {
         {'rel': 'icon', 'href': admin_site_favicon},
     ],
 }
+
+
+# Background task processing.
+CELERY_BROKER_URL = os.getenv(
+    'CELERY_BROKER_URL',
+    'redis://127.0.0.1:6379/0',
+)
+
+if os.getenv('REDIS_PASSWORD_FILE'):
+    redis_password = quote(get_secret('REDIS_PASSWORD'), safe='')
+    CELERY_BROKER_URL = f'redis://:{redis_password}@redis:6379/0'
+
+CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
+CELERY_BROKER_CONNECTION_TIMEOUT = 5
+
+CELERY_ACCEPT_CONTENT = ['json']
+CELERY_TASK_SERIALIZER = 'json'
+
+CELERY_RESULT_BACKEND = None
+CELERY_TASK_IGNORE_RESULT = True
+
+CELERY_TIMEZONE = TIME_ZONE
+CELERY_ENABLE_UTC = True
+
+CELERY_WORKER_CONCURRENCY = 1
+CELERY_WORKER_PREFETCH_MULTIPLIER = 1
+
+CELERY_TASK_DEFAULT_QUEUE = 'food'
+CELERY_TASK_PUBLISH_RETRY = False

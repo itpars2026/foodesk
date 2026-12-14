@@ -49,7 +49,7 @@ services:
       dockerfile: Dockerfile
       target: development
     restart: unless-stopped
-    environment:
+    environment: &django_worker_environment
       DJANGO_SETTINGS_MODULE: ${DJANGO_SETTINGS_MODULE:-config.settings.development}
       DJANGO_DEBUG: ${DJANGO_DEBUG:-true}
       DJANGO_SECRET_KEY_FILE: /run/secrets/django_secret_key
@@ -65,9 +65,11 @@ services:
       POSTGRES_USER: ${POSTGRES_USER:-food_reservation}
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
       POSTGRES_HOST: db
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
       POSTGRES_PORT: 5432
     secrets:
       - django_secret_key
+      - redis_password
       - postgres_password
     volumes:
       - ./backend:/app
@@ -78,6 +80,7 @@ services:
     networks:
       - backend
       - shared_net
+      - food_task_net
     command: python manage.py runserver 0.0.0.0:8000
     healthcheck:
       test:
@@ -93,7 +96,79 @@ services:
     ports:
       - "8000:8000"
 
+  redis:
+    container_name: food-dev-redis
+    image: redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3
+    restart: unless-stopped
+    mem_limit: 128m
+    cpus: 0.5
+    security_opt:
+      - no-new-privileges:true
+    command: ["redis-server", "--appendonly", "yes", "--appendfsync", "everysec", "--save", "", "--maxmemory", "64mb", "--maxmemory-policy", "noeviction", "--aclfile", "/run/secrets/redis_users_acl"]
+    secrets:
+      - redis_users_acl
+      - redis_password
+    volumes:
+      - redis_data:/data
+    networks:
+      - food_task_net
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - 'REDISCLI_AUTH="$$(cat /run/secrets/redis_password)" redis-cli ping | grep -qx PONG'
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  celery:
+    container_name: food-dev-celery
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: development
+    volumes:
+      - ./backend:/app
+    restart: unless-stopped
+    mem_limit: 512m
+    cpus: 1.0
+    stop_grace_period: 120s
+    security_opt:
+      - no-new-privileges:true
+    environment: *django_worker_environment
+    secrets:
+      - django_secret_key
+      - redis_password
+      - postgres_password
+    command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--pool=prefork", "--concurrency=1", "--hostname=food@%h"]
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - backend
+      - food_task_net
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A config inspect ping -d food@$$HOSTNAME --timeout=5"]
+      interval: 30s
+      timeout: 15s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+
 volumes:
+  redis_data:
   postgres_data:
   food_media:
     driver: local
@@ -103,6 +178,9 @@ volumes:
       device: /opt/food/media
 
 networks:
+  food_task_net:
+    driver: bridge
+    internal: true
   backend:
     driver: bridge
     name: food_reservation_internal
@@ -121,3 +199,7 @@ secrets:
   postgres_password:
     file: ./secrets/postgres_password.txt
 
+  redis_password:
+    file: ./secrets/redis_password.txt
+  redis_users_acl:
+    file: ./secrets/redis_users.acl
