@@ -31,6 +31,9 @@ class StagingRunnerIntegrationTests(unittest.TestCase):
             (staging / "backups").mkdir()
 
             (root / "scripts/release").mkdir(parents=True)
+            (root / "scripts/release/task-services.sh").write_text(
+                (SOURCE.parent / "release/task-services.sh").read_text()
+            )
 
             env_file = staging / ".env"
             env_file.write_text(
@@ -67,6 +70,9 @@ args = sys.argv[1:]
 
 with Path(os.environ["MOCK_DOCKER_LOG"]).open("a") as out:
     out.write(" ".join(args) + "\n")
+
+if args[0] == "ps" or args[:2] == ["image", "inspect"]:
+    sys.exit(0)
 
 if args[0] == "inspect":
     known_containers = {
@@ -114,6 +120,14 @@ elif args[0] == "compose":
         print(json.dumps({
             "name": "food-staging",
             "services": {
+                "celery": {
+                    "image": "ghcr.io/itpars2026/foodesk-backend:" + os.environ["TARGET_SHA"],
+                    "container_name": "food-staging-celery",
+                },
+                "redis": {
+                    "image": "redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3",
+                    "container_name": "food-staging-redis",
+                },
                 "backend": {
                     "image": (
                         "ghcr.io/itpars2026/foodesk-backend:"
@@ -134,6 +148,7 @@ elif args[0] == "compose":
                 }
             },
             "volumes": {
+                "redis_data": {"name": "food-staging_redis_data"},
                 "postgres_data": {
                     "name": "foodesk-staging-v2_postgres_data"
                 }

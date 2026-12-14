@@ -10,6 +10,9 @@ case "$ENVIRONMENT" in
   staging)
     PREFIX=food-staging-
     SUFFIX=-1
+    TASK_PROJECT=food-staging
+    TASK_WORKER=food-staging-celery
+    TASK_REDIS=food-staging-redis
     URL=http://127.0.0.1:18080
     ENV_FILE=/opt/food-staging/.env
 
@@ -19,6 +22,9 @@ case "$ENVIRONMENT" in
   production)
     PREFIX=
     SUFFIX=
+    TASK_PROJECT=food-reservation
+    TASK_WORKER=celery
+    TASK_REDIS=redis
     URL=https://foodesk.ir
     ENV_FILE=/opt/food/.env
 
@@ -77,6 +83,15 @@ do
 
   echo "$container=IMAGE_VERIFIED"
 done
+
+echo "=== VERIFY TASK SERVICES ==="
+# shellcheck source=scripts/release/task-services.sh
+source "$(dirname "${BASH_SOURCE[0]}")/task-services.sh"
+backend_id="$(docker inspect -f '{{.Image}}' "${PREFIX}backend${SUFFIX}")"
+task_verify_broker
+task_verify_worker "$backend_id"
+test "$(docker inspect -f '{{.Config.Image}}' "$TASK_WORKER")" = "ghcr.io/itpars2026/foodesk-backend:$SHA"
+echo "TASK_SERVICES_VERIFIED=YES"
 
 echo "=== VERIFY API RESPONSE ==="
 

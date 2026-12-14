@@ -62,6 +62,8 @@ verify_staging_quiescence() {
       return 1
   done
 
+  task_worker_quiescent || return 1
+
   active_connections="$(staging_sql "
     SELECT COUNT(*)
     FROM pg_stat_activity
@@ -125,6 +127,15 @@ python3 scripts/release/verify-ci.py "$SHA"
 echo "=== ENSURE VERIFIED RELEASE ==="
 bash scripts/release/ensure-release.sh "$SHA"
 
+TASK_PROJECT=food-staging
+TASK_WORKER=food-staging-celery
+TASK_REDIS=food-staging-redis
+# shellcheck source=scripts/release/task-services.sh
+source "$ROOT/scripts/release/task-services.sh"
+task_compose() { compose "$@"; }
+STAGING_RELEASE_SHA="$SHA" task_preflight \
+  "ghcr.io/itpars2026/foodesk-backend:$SHA" "$OLD_BACKEND_IMAGE_ID"
+
 if [[ "$OLD_SHA" == "$SHA" ]]; then
   echo "=== SAME RELEASE: NO DEPLOY REQUIRED ==="
 
@@ -145,6 +156,8 @@ if [[ "$OLD_SHA" == "$SHA" ]]; then
     --require-runtime-role
 
   echo "STAGING_FINANCIAL_GATE=SUCCESS"
+  task_verify_broker
+  task_verify_worker "$OLD_BACKEND_IMAGE_ID"
 
   echo "STAGING_DEPLOY=ALREADY_CURRENT"
   exit 0
@@ -356,6 +369,10 @@ on_exit() {
         echo "CRITICAL: STAGING RUNTIME BLOCK FAILED"
       fi
 
+      if ! task_stop_worker; then
+        echo "CRITICAL: STAGING WORKER STOP FAILED"
+      fi
+
       if compose stop frontend backend; then
         if verify_staging_quiescence; then
           echo "STAGING_APPLICATION_STOPPED=YES"
@@ -374,7 +391,10 @@ on_exit() {
     elif (( deploy_started )); then
       echo "=== ROLLBACK APPLICATION ==="
 
-      if ! restore_staging_env "$env_backup" "$STAGING/.env"; then
+      if ! task_stop_worker; then
+        echo "CRITICAL: STAGING WORKER STOP FAILED"
+        echo "APPLICATION_ROLLBACK=FAILED"
+      elif ! restore_staging_env "$env_backup" "$STAGING/.env"; then
         echo "CRITICAL: STAGING ENV RESTORE FAILED"
         echo "APPLICATION_ROLLBACK=FAILED"
       elif compose up -d \
@@ -393,7 +413,8 @@ on_exit() {
            [[ "$backend_image" == "$OLD_BACKEND_IMAGE_ID" ]] &&
            [[ "$frontend_image" == "$OLD_FRONTEND_IMAGE_ID" ]] &&
            [[ "$backend_tag" == "ghcr.io/itpars2026/foodesk-backend:$OLD_SHA" ]] &&
-           [[ "$frontend_tag" == "ghcr.io/itpars2026/foodesk-frontend:$OLD_SHA" ]]; then
+           [[ "$frontend_tag" == "ghcr.io/itpars2026/foodesk-frontend:$OLD_SHA" ]] &&
+           task_restore_worker "$OLD_BACKEND_IMAGE_ID"; then
           echo "APPLICATION_ROLLBACK=SUCCESS"
         else
           echo "CRITICAL: ROLLBACK VERIFICATION FAILED"
@@ -440,6 +461,7 @@ if (( PENDING_COUNT > 0 )); then
 
   echo "=== STOP STAGING APPLICATION ==="
 
+  task_stop_worker
   compose stop frontend backend
 
   echo "=== BLOCK STAGING RUNTIME ==="
@@ -503,6 +525,9 @@ echo "STAGING_FINANCIAL_GATE=SUCCESS"
 echo "=== UPDATE STAGING RELEASE ==="
 deploy_started=1
 
+task_stop_worker
+task_start_broker
+
 STAGING_ENV="$STAGING/.env" TARGET_SHA="$SHA" python3 - <<'PY'
 import os
 import re
@@ -557,6 +582,12 @@ for service in backend frontend; do
 done
 
 health food-staging-db-1
+
+NEW_BACKEND_IMAGE_ID="$(docker image inspect -f '{{.Id}}' "ghcr.io/itpars2026/foodesk-backend:$SHA")"
+test "$(docker inspect -f '{{.Image}}' food-staging-backend-1)" = "$NEW_BACKEND_IMAGE_ID"
+task_start_worker "$NEW_BACKEND_IMAGE_ID"
+task_verify_broker
+echo "TASK_SERVICES_DEPLOYED=VERIFIED"
 
 echo "=== HTTP SMOKE TEST ==="
 

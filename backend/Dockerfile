@@ -6,7 +6,7 @@ ARG PYTHON_IMAGE=python:3.13-slim-bookworm
 # UV SOURCE
 # ==========================================
 
-FROM ghcr.io/astral-sh/uv:0.11.29 AS uv_source
+FROM ghcr.io/astral-sh/uv:0.11.31 AS uv_source
 
 # ==========================================
 # PYTHON BASE
@@ -28,10 +28,12 @@ FROM python-base AS builder
 
 COPY --from=uv_source /uv /usr/local/bin/uv
 
+ARG UV_DEFAULT_INDEX=https://pypi.org/simple
+
 ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
     UV_LINK_MODE=copy \
     UV_COMPILE_BYTECODE=0 \
-    UV_DEFAULT_INDEX=https://mirror-pypi.runflare.com/simple
+    UV_DEFAULT_INDEX=${UV_DEFAULT_INDEX}
 
 COPY pyproject.toml uv.lock ./
 

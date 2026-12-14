@@ -32,6 +32,9 @@ NEW_FRONTEND_ID="sha256:newfrontend"
 BACKUP="/tmp/fake-backup.dump"
 DEPLOY_STARTED=1
 
+task_stop_worker() { return 0; }
+task_restore_worker() { [[ "$MOCK_ROLLBACK_FAILURE" == 0 ]]; }
+
 docker() {
   if [[ "$1" == compose && "$2" == up ]]; then
     [[ "$BACKEND_IMAGE_REPOSITORY" == "ghcr.io/example/backend" ]] || return 2

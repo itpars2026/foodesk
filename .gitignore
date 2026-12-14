@@ -29,3 +29,9 @@ frontend/.pnpm-store/
 
 # Runtime uploaded media
 /backend/media/
+
+/secrets/redis_password.txt
+
+/secrets/redis_users.acl
+!/secrets/redis_password.example.txt
+!/secrets/redis_users.example.acl

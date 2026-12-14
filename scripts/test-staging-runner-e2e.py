@@ -15,7 +15,7 @@ IMAGE_BASE = "ghcr.io/itpars2026/foodesk"
 
 
 class StagingRunnerE2ETests(unittest.TestCase):
-    def execute(self, scenario, *, pending=True):
+    def execute(self, scenario, *, pending=True, previous_worker=False):
         with tempfile.TemporaryDirectory(
             prefix="foodesk-staging-e2e-"
         ) as directory:
@@ -25,6 +25,9 @@ class StagingRunnerE2ETests(unittest.TestCase):
             bin_dir = base / "bin"
 
             (repo / "scripts/release").mkdir(parents=True)
+            (repo / "scripts/release/task-services.sh").write_text(
+                (SOURCE.parent / "release/task-services.sh").read_text()
+            )
             (staging / "backups").mkdir(parents=True)
             bin_dir.mkdir()
 
@@ -58,6 +61,9 @@ class StagingRunnerE2ETests(unittest.TestCase):
                     "running": True,
                     "runtime_login": True,
                     "migrated": False,
+                    "worker": "old" if previous_worker else None,
+                    "worker_running": previous_worker,
+                    "redis": previous_worker,
                 })
             )
 
@@ -96,6 +102,63 @@ def current_sha():
 
 if not args:
     sys.exit("EMPTY_DOCKER_COMMAND")
+
+redis_image = "redis:8.2-alpine@sha256:c2f846a0f0768d6b8049518442de3de14b71e07e12a1450fcb2573602ac0dcf3"
+
+if args[0] == "ps":
+    if "name=^/food-staging-celery$" in args and state["worker"]:
+        print("food-staging-celery")
+    if "name=^/food-staging-redis$" in args and state["redis"]:
+        print("food-staging-redis")
+    sys.exit(0)
+
+if args[:2] == ["image", "inspect"]:
+    if args[-1] == redis_image:
+        print("sha256:redis-pinned")
+    else:
+        assert args[-1] == f"ghcr.io/itpars2026/foodesk-backend:{new}"
+        print("sha256:new-backend")
+    sys.exit(0)
+
+if args[0] == "inspect" and args[-1] in ("food-staging-celery", "food-staging-redis"):
+    worker = args[-1] == "food-staging-celery"
+    assert state["worker"] if worker else state["redis"]
+    command = " ".join(args)
+    if "compose.project" in command:
+        print("food-staging")
+    elif "compose.service" in command:
+        print("celery" if worker else "redis")
+    elif "State.Running" in command:
+        print(str(state["worker_running"] if worker else True).lower())
+    elif "Health.Status" in command:
+        failed = worker and state["worker"] == "new" and scenario == "worker_failure"
+        print("unhealthy" if failed else "healthy")
+    elif "{{.Image}}" in command:
+        print(f"sha256:{state['worker']}-backend" if worker else "sha256:redis-pinned")
+    else:
+        sys.exit("UNKNOWN_TASK_INSPECT")
+    sys.exit(0)
+
+if args[0] == "compose" and args[-1] == "redis" and "up" in args:
+    assert "--no-recreate" in args
+    state["redis"] = True
+    save()
+    sys.exit(0)
+
+if args[0] == "compose" and args[-1] == "celery":
+    if "stop" in args:
+        state["worker_running"] = False
+    elif "rm" in args:
+        assert not state["worker_running"]
+        state["worker"] = None
+    elif "up" in args:
+        assert state["redis"]
+        state["worker"] = "new" if current_sha() == new else "old"
+        state["worker_running"] = True
+    else:
+        sys.exit("UNKNOWN_WORKER_COMMAND")
+    save()
+    sys.exit(0)
 
 if args[0] == "inspect":
     names = {
@@ -159,14 +222,22 @@ elif args[0] == "compose":
         print(json.dumps({
             "name": "food-staging",
             "services": {
-                service: {
-                    "image": (
-                        f"ghcr.io/itpars2026/foodesk-{service if service != 'migrator' else 'backend'}:{new}"
-                    )
-                }
-                for service in ("backend", "frontend", "migrator")
+                **{
+                    service: {
+                        "image": (
+                            f"ghcr.io/itpars2026/foodesk-{service if service != 'migrator' else 'backend'}:{new}"
+                        )
+                    }
+                    for service in ("backend", "frontend", "migrator")
+                },
+                "celery": {
+                    "image": f"ghcr.io/itpars2026/foodesk-backend:{new}",
+                    "container_name": "food-staging-celery",
+                },
+                "redis": {"image": redis_image, "container_name": "food-staging-redis"},
             },
             "volumes": {
+                "redis_data": {"name": "food-staging_redis_data"},
                 "postgres_data": {
                     "name": "foodesk-staging-v2_postgres_data"
                 }
@@ -236,6 +307,7 @@ elif args[0] == "compose":
 
     elif "stop" in args:
         assert args[-2:] == ["frontend", "backend"]
+        assert not state["worker_running"]
         state["running"] = False
         save()
 
@@ -563,6 +635,9 @@ else:
                 )
                 self.assertEqual(state["version"], "new")
                 self.assertEqual(state["up_calls"], 1)
+                self.assertEqual(state["worker"], "new")
+                self.assertTrue(state["worker_running"])
+                self.assertTrue(state["redis"])
                 self.assertNotIn("ROLLBACK APPLICATION", output)
                 self.assertTrue(state["running"])
                 self.assertTrue(state["runtime_login"])
@@ -579,6 +654,7 @@ else:
                 "deploy_failure",
                 "health_failure",
                 "rollback_failure",
+                "worker_failure",
             ):
                 self.assertNotEqual(result.returncode, 0, output)
                 self.assertIn(
@@ -605,6 +681,7 @@ else:
                 self.assertFalse(state["running"])
                 self.assertFalse(state["runtime_login"])
                 self.assertTrue(state["migrated"])
+                self.assertFalse(state["worker_running"])
                 self.assertEqual(state["up_calls"], 1)
                 self.assertEqual(state["version"], "new")
                 self.assertEqual(
@@ -612,7 +689,7 @@ else:
                     f"STAGING_RELEASE_SHA={NEW_SHA}\n",
                 )
 
-            elif scenario in ("deploy_failure", "health_failure"):
+            elif scenario in ("deploy_failure", "health_failure", "worker_failure"):
                 self.assertNotEqual(result.returncode, 0, output)
 
                 if scenario == "deploy_failure":
@@ -642,6 +719,9 @@ else:
                 )
                 self.assertEqual(state["version"], "old")
                 self.assertEqual(state["up_calls"], 2)
+                self.assertEqual(state["worker"], "old" if previous_worker else None)
+                self.assertEqual(state["worker_running"], previous_worker)
+                self.assertTrue(state["redis"])
 
             elif scenario == "rollback_failure":
                 self.assertNotEqual(result.returncode, 0, output)
@@ -713,6 +793,19 @@ else:
 
     def test_financial_failure_without_migration_blocks_deploy(self):
         self.execute("financial_failure", pending=False)
+
+
+    def test_first_release_worker_failure(self):
+        self.execute("worker_failure", pending=False)
+
+    def test_existing_worker_failure_restores_old_worker(self):
+        self.execute("worker_failure", pending=False, previous_worker=True)
+
+    def test_existing_worker_stops_before_migration(self):
+        self.execute("success", previous_worker=True)
+
+    def test_worker_failure_after_migration_fails_closed(self):
+        self.execute("worker_failure", previous_worker=True)
 
 
 if __name__ == "__main__":
