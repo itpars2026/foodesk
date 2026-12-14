@@ -8,6 +8,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
 from django.contrib.admin.models import CHANGE, LogEntry
+from django.contrib.auth.models import Group
 from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import IntegrityError, transaction
@@ -18,8 +19,8 @@ from typing import ClassVar
 
 from core.models import CustomUser
 from core.paginations import EmployeeSearchPagination
-from core.permissions import HasChangedInitialPassword, IsHRFoodOrSuperAdmin
-from core.roles import HR_FOOD_ROLE
+from core.permissions import HasChangedInitialPassword, IsHRFoodOrSuperAdmin, IsSuperAdmin
+from core.roles import EMPLOYEE_ROLE, HR_FOOD_ROLE
 from core.serializers import (
     EmployeeCreateSerializer,
     EmployeeSerializer,
@@ -29,6 +30,8 @@ from core.serializers.common import convert_validation_error
 from core.serializers.employees import (
     BuildingCreateSerializer,
     DepartmentCreateSerializer,
+    EmployeeGroupsResponseSerializer,
+    EmployeeGroupsUpdateSerializer,
     EmployeePasswordResetSerializer,
     EmployeeSearchPageSerializer,
     EmployeeSearchQuerySerializer,
@@ -37,7 +40,7 @@ from core.serializers.employees import (
     EmployeeViewerRoleUpdateSerializer,
 )
 from core.services import reset_employee_password
-from core.services.employees import update_employee_viewer_role
+from core.services.employees import update_employee_groups, update_employee_viewer_role
 
 
 class ViewerRoleAutoSchema(AutoSchema):
@@ -66,7 +69,7 @@ class EmployeeViewSet(
     queryset = CustomUser.objects.having_profile().with_employee_details()
 
     def get_serializer_class(self):
-        if self.action in ('buildings', 'departments'):
+        if self.action in ('buildings', 'departments', 'groups'):
             return super().get_serializer_class()
         if self.action == 'viewer_role':
             return EmployeeViewerRoleUpdateSerializer
@@ -336,3 +339,55 @@ class EmployeeViewSet(
     @action(detail=False, methods=['post'], serializer_class=DepartmentCreateSerializer)
     def departments(self, request):
         return self._create_organization_reference(request)
+
+    @extend_schema(methods=['GET'], responses={200: EmployeeGroupsResponseSerializer})
+    @extend_schema(
+        methods=['PATCH'], request=EmployeeGroupsUpdateSerializer, responses={200: EmployeeGroupsResponseSerializer}
+    )
+    @action(
+        detail=True,
+        methods=['get', 'patch'],
+        serializer_class=EmployeeGroupsUpdateSerializer,
+        permission_classes=[IsAuthenticated, HasChangedInitialPassword, IsSuperAdmin],
+    )
+    @transaction.atomic
+    def groups(self, request, pk=None):
+        employee = self.get_object()
+        if not IsHRFoodOrSuperAdmin.can_manage_employee_groups(request.user, employee):
+            raise PermissionDenied('Protected account or insufficient permissions.')
+
+        if request.method == 'PATCH':
+            serializer = self.get_serializer(data=request.data)
+            serializer.is_valid(raise_exception=True)
+            try:
+                employee, added, removed = update_employee_groups(
+                    employee,
+                    actor=request.user,
+                    **serializer.validated_data,
+                )
+            except DjangoValidationError as exc:
+                raise convert_validation_error(exc) from exc
+            if added or removed:
+                LogEntry.objects.create(
+                    user=request.user,
+                    content_type=ContentType.objects.get_for_model(CustomUser),
+                    object_id=str(employee.pk),
+                    object_repr=str(employee)[:200],
+                    action_flag=CHANGE,
+                    change_message=f'Employee groups: added IDs {added}; removed IDs {removed}.',
+                )
+
+        selected = set(employee.groups.values_list('pk', flat=True))
+        result = {
+            'id': employee.pk,
+            'groups': [
+                {
+                    'id': group.pk,
+                    'name': group.name,
+                    'selected': group.pk in selected,
+                    'removable': group.name != EMPLOYEE_ROLE,
+                }
+                for group in Group.objects.order_by('name', 'pk')
+            ],
+        }
+        return Response(EmployeeGroupsResponseSerializer(result).data)

@@ -93,6 +93,7 @@ class EmployeeCapabilitiesSerializer(serializers.Serializer):
     can_edit = serializers.BooleanField(read_only=True)
     can_reset_password = serializers.BooleanField(read_only=True)
     can_manage_viewer_role = serializers.BooleanField(read_only=True)
+    can_manage_groups = serializers.BooleanField(read_only=True)
 
 
 class EmployeeSearchSerializer(EmployeeSerializer):
@@ -116,6 +117,7 @@ class EmployeeSearchSerializer(EmployeeSerializer):
                 'can_edit': False,
                 'can_reset_password': False,
                 'can_manage_viewer_role': False,
+                'can_manage_groups': False,
             }
 
         user = request.user
@@ -142,6 +144,11 @@ class EmployeeSearchSerializer(EmployeeSerializer):
             'can_edit': actions['partial_update'] and target_allowed,
             'can_reset_password': actions['reset_password'] and target_allowed and other_user,
             'can_manage_viewer_role': (actions['viewer_role'] and target_allowed and other_user and regular_employee),
+            'can_manage_groups': IsHRFoodOrSuperAdmin.can_manage_employee_groups(
+                user,
+                obj,
+                has_direct_permissions=has_direct_permissions,
+            ),
         }
 
 
@@ -244,3 +251,37 @@ class DepartmentCreateSerializer(serializers.ModelSerializer):
         model = Department
         fields = ('id', 'number')
         read_only_fields = ('id',)
+
+
+class EmployeeGroupsUpdateSerializer(serializers.Serializer):
+    add_group_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), max_length=200)
+    remove_group_ids = serializers.ListField(child=serializers.IntegerField(min_value=1), max_length=200)
+
+    def to_internal_value(self, data):
+        if not isinstance(data, dict) or set(data) != {'add_group_ids', 'remove_group_ids'}:
+            raise serializers.ValidationError(
+                {'non_field_errors': ['Exactly add_group_ids and remove_group_ids are required.']}
+            )
+        for ids in data.values():
+            if not isinstance(ids, list) or any(type(value) is not int for value in ids):
+                raise serializers.ValidationError({'non_field_errors': ['Group IDs must be integer lists.']})
+        return super().to_internal_value(data)
+
+    def validate(self, attrs):
+        add = attrs['add_group_ids']
+        remove = attrs['remove_group_ids']
+        if len(add) != len(set(add)) or len(remove) != len(set(remove)) or set(add) & set(remove):
+            raise serializers.ValidationError('Duplicate or conflicting group IDs.')
+        return attrs
+
+
+class EmployeeGroupOptionSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    name = serializers.CharField(read_only=True)
+    selected = serializers.BooleanField(read_only=True)
+    removable = serializers.BooleanField(read_only=True)
+
+
+class EmployeeGroupsResponseSerializer(serializers.Serializer):
+    id = serializers.IntegerField(read_only=True)
+    groups = EmployeeGroupOptionSerializer(many=True, read_only=True)

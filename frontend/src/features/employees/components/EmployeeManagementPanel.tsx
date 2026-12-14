@@ -4,10 +4,11 @@ import { Search } from 'lucide-react'
 import { getApiMessage } from '@/utils/errors'
 import { getEmployeePasswordError } from '../passwordErrors'
 import { useEmployeeMutations } from '../hooks/useEmployeeMutations'
-import type { EmployeePasswordReset, EmployeeUpdate } from '../api'
+import type { EmployeeGroupChanges, EmployeePasswordReset, EmployeeUpdate } from '../api'
 import EmployeeEditForm from './EmployeeEditForm'
 import EmployeePasswordResetForm from './EmployeePasswordResetForm'
 import EmployeeViewerRoleControl from './EmployeeViewerRoleControl'
+import EmployeeGroupControl from './EmployeeGroupControl'
 import { useEmployeeSearch, EMPLOYEE_SEARCH_MAX_LENGTH } from '../hooks/useEmployeeSearch'
 
 const defaultSections = { details: true, edit: false, password: false, viewer: false }
@@ -70,6 +71,21 @@ export default function EmployeeManagementPanel({ currentUserId }: { currentUser
       const outcome = await mutations.setViewerRole(selected.id, enabled)
       if (!mutations.canUpdateUI()) return
       if (outcome === 'saved') setMessage('نقش Viewer با موفقیت به‌روزرسانی شد.')
+      if (outcome === 'busy') setError('عملیات دیگری در حال انجام است.')
+    } catch (failure) {
+      if (mutations.canUpdateUI()) setError(getApiMessage(failure))
+    }
+  }
+
+  async function setGroups(payload: EmployeeGroupChanges) {
+    if (!selected || !query.ready || !selected.capabilities.can_manage_groups || mutations.busy || selected.id === currentUserId) return
+    setMessage('')
+    setError('')
+    setPasswordError('')
+    try {
+      const outcome = await mutations.setGroups(selected.id, payload)
+      if (!mutations.canUpdateUI()) return
+      if (outcome === 'saved') setMessage('گروه‌های کاربر با موفقیت به‌روزرسانی شدند.')
       if (outcome === 'busy') setError('عملیات دیگری در حال انجام است.')
     } catch (failure) {
       if (mutations.canUpdateUI()) setError(getApiMessage(failure))
@@ -170,7 +186,11 @@ export default function EmployeeManagementPanel({ currentUserId }: { currentUser
               <EmployeePasswordResetForm key={`reset-${selected.id}`} employee={selected} busy={mutations.busy} onReset={resetPassword} error={passwordError} />
             </ProfileSection>
           )}
-          {selected.capabilities.can_manage_viewer_role && selected.roles.includes('Employee') && (
+          {selected.capabilities.can_manage_groups && selected.id !== currentUserId ? (
+            <ProfileSection id="managed-employee-groups" title="مدیریت گروه‌های کاربر" compact expanded={sections.viewer} disabled={mutations.busy} onToggle={() => toggleSection('viewer')}>
+              <EmployeeGroupControl key={selected.id} employeeId={selected.id} busy={mutations.busy} onSave={setGroups} />
+            </ProfileSection>
+          ) : selected.capabilities.can_manage_viewer_role && selected.roles.includes('Employee') && (
             <ProfileSection id="managed-employee-viewer" title="مدیریت نقش Viewer" compact expanded={sections.viewer} disabled={mutations.busy} onToggle={() => toggleSection('viewer')}>
               <EmployeeViewerRoleControl key={`viewer-${selected.id}-${selected.roles.includes('Viewer')}`} employee={selected} busy={mutations.busy} onSave={setViewerRole} />
             </ProfileSection>

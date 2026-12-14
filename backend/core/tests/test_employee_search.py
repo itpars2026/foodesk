@@ -356,13 +356,14 @@ class EmployeeSearchTests(TestCase):
         self.assertEqual(row['id'], user.pk)
         return row['capabilities']
 
-    def assert_capabilities(self, user, *, edit=False, reset=False, viewer=False):
+    def assert_capabilities(self, user, *, edit=False, reset=False, viewer=False, groups=False):
         self.assertEqual(
             self.capabilities(user),
             {
                 'can_edit': edit,
                 'can_reset_password': reset,
                 'can_manage_viewer_role': viewer,
+                'can_manage_groups': groups,
             },
         )
 
@@ -422,6 +423,11 @@ class EmployeeSearchTests(TestCase):
         actor.save(update_fields=['is_staff', 'is_superuser'])
         self.client.force_login(actor)
 
-        self.assert_capabilities(self.employee, edit=True, reset=True, viewer=True)
-        self.assert_capabilities(self.manager, edit=True, reset=True)
+        self.assert_capabilities(self.employee, edit=True, reset=True, viewer=True, groups=True)
+        self.assert_capabilities(self.manager, edit=True, reset=True, groups=True)
+
+        self.manager.is_staff = False
+        self.manager.save(update_fields=['is_staff'])
+
+        self.assert_capabilities(self.manager, edit=True, reset=True, groups=True)
         self.assert_capabilities(actor, edit=True)

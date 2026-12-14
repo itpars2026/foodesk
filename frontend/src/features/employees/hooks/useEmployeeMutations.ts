@@ -5,8 +5,8 @@ import { queryKeys } from '@/app/queryKeys'
 import { createSessionLock } from '@/app/sessionLock'
 import { useSessionLifecycle } from '@/hooks/useSessionLifecycle'
 
-import { resetEmployeePassword, updateEmployee, updateEmployeeViewerRole } from '../api'
-import type { EmployeePasswordReset, EmployeeUpdate } from '../api'
+import { resetEmployeePassword, updateEmployee, updateEmployeeGroups, updateEmployeeViewerRole } from '../api'
+import type { EmployeeGroupChanges, EmployeePasswordReset, EmployeeUpdate } from '../api'
 
 const locks = createSessionLock()
 
@@ -62,6 +62,8 @@ export function useEmployeeMutations() {
     // Do not store plaintext password variables in the TanStack MutationCache.
     resetPassword: (id: number, payload: EmployeePasswordReset) =>
       execute(signal => resetEmployeePassword(id, payload, signal)),
+    setGroups: (id: number, payload: EmployeeGroupChanges) =>
+      execute(signal => updateEmployeeGroups(id, payload, signal)),
     setViewerRole: (id: number, enabled: boolean) =>
       execute(signal => updateEmployeeViewerRole(id, enabled, signal)),
   }

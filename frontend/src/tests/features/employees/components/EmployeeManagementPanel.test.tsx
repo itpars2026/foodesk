@@ -387,3 +387,58 @@ describe('employee Viewer role control', () => {
     expect(within(viewerForm()).getByRole('button', { name: 'افزودن نقش Viewer' })).toBeDisabled()
   })
 })
+
+describe('superadmin group management', () => {
+  it('loads all groups on expansion and submits only confirmed membership changes', async () => {
+    const groups = [
+      { id: 1, name: 'Employee', selected: true, removable: false },
+      { id: 2, name: 'Viewer', selected: true, removable: true },
+      { id: 3, name: 'hrFood', selected: false, removable: true },
+      { id: 4, name: 'Finance', selected: false, removable: true },
+    ]
+    let reads = 0
+    const writes: unknown[] = []
+    server.use(
+      http.get('*/api/v1/employees/search', () => HttpResponse.json({ next: null, previous: null, results: [{
+        ...employee, roles: groups.filter(group => group.selected).map(group => group.name),
+        capabilities: { ...employee.capabilities, can_manage_groups: true, can_manage_viewer_role: true },
+      }] })),
+      http.get('*/api/v1/employees/2/groups', () => {
+        reads += 1
+        return HttpResponse.json({ id: 2, groups })
+      }),
+      http.patch('*/api/v1/employees/2/groups', async ({ request }) => {
+        const payload = await request.json() as { add_group_ids: number[]; remove_group_ids: number[] }
+        writes.push(payload)
+        for (const group of groups) {
+          if (payload.add_group_ids.includes(group.id)) group.selected = true
+          if (payload.remove_group_ids.includes(group.id)) group.selected = false
+        }
+        return HttpResponse.json({ id: 2, groups })
+      }),
+    )
+    renderWithQueryClient(<EmployeeManagementPanel currentUserId={actor.id} />)
+    const user = userEvent.setup()
+    await user.type(screen.getByRole('textbox', { name: 'جست‌وجوی کاربران' }), 'علی')
+    await user.click(await screen.findByRole('button', { name: /1002/ }))
+    expect(reads).toBe(0)
+    expect(screen.queryByRole('button', { name: 'مدیریت نقش Viewer' })).not.toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'مدیریت گروه‌های کاربر' }))
+    const form = await screen.findByRole('form', { name: 'مدیریت گروه‌های کاربر' })
+    expect(within(form).getByRole('checkbox', { name: /Employee/ })).toBeDisabled()
+    await user.click(within(form).getByRole('checkbox', { name: 'hrFood' }))
+    await user.click(within(form).getByRole('checkbox', { name: 'Finance' }))
+    await user.click(within(form).getByRole('checkbox', { name: 'Viewer' }))
+    const submit = within(form).getByRole('button', { name: 'ذخیره گروه‌ها' })
+    expect(submit).toBeDisabled()
+    expect(writes).toEqual([])
+    await user.click(within(form).getByRole('checkbox', { name: 'تغییر عضویت گروه‌ها را تأیید می‌کنم' }))
+    await user.click(submit)
+    expect(await screen.findByText('گروه‌های کاربر با موفقیت به‌روزرسانی شدند.')).toBeInTheDocument()
+    expect(writes).toEqual([{ add_group_ids: [3, 4], remove_group_ids: [2] }])
+    const refreshed = await screen.findByRole('form', { name: 'مدیریت گروه‌های کاربر' })
+    expect(within(refreshed).getByRole('checkbox', { name: 'hrFood' })).toBeChecked()
+    expect(within(refreshed).getByRole('checkbox', { name: 'Viewer' })).not.toBeChecked()
+    expect(within(refreshed).getByRole('button', { name: 'ذخیره گروه‌ها' })).toBeDisabled()
+  })
+})
