@@ -19,5 +19,23 @@ export default defineConfig({
     clearMocks: true,
     restoreMocks: true,
     css: false,
+    coverage: {
+      provider: 'v8',
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: [
+        'src/tests/**',
+        'src/**/*.test.{ts,tsx}',
+        'src/**/*.spec.{ts,tsx}',
+        'src/**/*.d.ts',
+      ],
+      reporter: [
+        'text',
+        'json',
+        'json-summary',
+        'html',
+        'lcov',
+      ],
+      reportsDirectory: './coverage',
+    },
   },
 })

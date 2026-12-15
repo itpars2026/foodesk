@@ -111,4 +111,58 @@ jobs:
             --fail-on-warn
 
       - name: Run Django tests
+        if: github.event_name != 'workflow_dispatch'
         run: uv run --no-sync python manage.py test --verbosity 2
+
+      - name: Run Django tests with coverage
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          uv run --no-sync coverage run manage.py test --verbosity 2
+
+      - name: Generate backend coverage reports
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          REPORT_DIR="$RUNNER_TEMP/backend-coverage"
+          mkdir -p "$REPORT_DIR"
+
+          uv run --no-sync coverage report
+          uv run --no-sync coverage json -o "$REPORT_DIR/coverage.json"
+          uv run --no-sync coverage html -d "$REPORT_DIR/html"
+          uv run --no-sync coverage xml -o "$REPORT_DIR/coverage.xml"
+
+          python - "$REPORT_DIR/coverage.json" <<'PYTHON'
+          import json
+          import sys
+
+          with open(sys.argv[1]) as file:
+              report = json.load(file)
+
+          totals = report["totals"]
+
+          statements = totals["num_statements"]
+          covered = totals["covered_lines"]
+
+          branches = totals.get("num_branches", 0)
+          covered_branches = totals.get("covered_branches", 0)
+
+          line_pct = covered / statements * 100 if statements else 0
+          branch_pct = covered_branches / branches * 100 if branches else 0
+
+          print(f"LINE_COVERAGE={line_pct:.2f}%")
+          print(f"BRANCH_COVERAGE={branch_pct:.2f}%")
+          print(f"STATEMENTS={statements}")
+          print(f"COVERED_LINES={covered}")
+          print(f"BRANCHES={branches}")
+          print(f"COVERED_BRANCHES={covered_branches}")
+          PYTHON
+
+      - name: Upload backend coverage reports
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-coverage
+          path: ${{ runner.temp }}/backend-coverage
+          retention-days: 14
+          if-no-files-found: error
