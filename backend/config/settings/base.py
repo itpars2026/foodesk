@@ -132,6 +132,43 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
+
+# Employee workbooks must never use public media storage.
+EMPLOYEE_IMPORT_ROOT = Path(os.getenv('EMPLOYEE_IMPORT_ROOT', str(Path.home() / '.foodesk' / 'employee-imports')))
+EMPLOYEE_IMPORT_MAX_BYTES = 5 * 1024 * 1024
+EMPLOYEE_IMPORT_MAX_ROWS = 2000
+EMPLOYEE_IMPORT_HASH_THREADS = os.getenv('EMPLOYEE_IMPORT_HASH_THREADS', '1').strip().lower()
+if EMPLOYEE_IMPORT_HASH_THREADS not in {'auto', '1', '2', '3', '4'}:
+    raise ImproperlyConfigured('EMPLOYEE_IMPORT_HASH_THREADS must be auto or an integer from 1 to 4.')
+
+try:
+    EMPLOYEE_IMPORT_SOFT_TIMEOUT = int(os.getenv('EMPLOYEE_IMPORT_SOFT_TIMEOUT', '5400'))
+    EMPLOYEE_IMPORT_HARD_TIMEOUT = int(os.getenv('EMPLOYEE_IMPORT_HARD_TIMEOUT', '5700'))
+    EMPLOYEE_IMPORT_RECOVERY_TIMEOUT = int(os.getenv('EMPLOYEE_IMPORT_RECOVERY_TIMEOUT', '7200'))
+except ValueError as exc:
+    raise ImproperlyConfigured('Employee import timeouts must be integer seconds.') from exc
+
+if not (
+    0 < EMPLOYEE_IMPORT_SOFT_TIMEOUT < EMPLOYEE_IMPORT_HARD_TIMEOUT
+    and EMPLOYEE_IMPORT_HARD_TIMEOUT + 300 <= EMPLOYEE_IMPORT_RECOVERY_TIMEOUT < 86400
+):
+    raise ImproperlyConfigured(
+        'Employee import requires 0 < soft < hard, recovery at least 300 seconds after hard, '
+        'and recovery below 86400 seconds.'
+    )
+
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'},
+    'employee_imports': {
+        'BACKEND': 'core.storage.PrivateEmployeeImportStorage',
+        'OPTIONS': {
+            'location': EMPLOYEE_IMPORT_ROOT,
+            'file_permissions_mode': 0o600,
+            'directory_permissions_mode': 0o700,
+        },
+    },
+}
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 AUTH_USER_MODEL = 'core.CustomUser'
 
@@ -177,6 +214,8 @@ if os.getenv('REDIS_PASSWORD_FILE'):
 
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 CELERY_BROKER_CONNECTION_TIMEOUT = 5
+# Late-acknowledged imports must not be redelivered while a valid worker runs.
+CELERY_BROKER_TRANSPORT_OPTIONS = {'visibility_timeout': EMPLOYEE_IMPORT_RECOVERY_TIMEOUT + 300}
 
 CELERY_ACCEPT_CONTENT = ['json']
 CELERY_TASK_SERIALIZER = 'json'

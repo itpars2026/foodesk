@@ -3,6 +3,7 @@ from django.core.exceptions import ValidationError
 from dataclasses import dataclass
 from pathlib import Path
 
+from openpyxl import load_workbook
 from openpyxl.cell.cell import Cell
 
 from common.excel.cells import cell_text
@@ -94,9 +95,12 @@ def _validation_messages(exc: ValidationError) -> str:
     return validation_messages(exc)
 
 
-def read_employee_rows(path: Path) -> list[EmployeeImportRow]:
-
-    workbook = _open_workbook(path)
+def read_employee_rows(path, *, max_rows=None) -> list[EmployeeImportRow]:
+    workbook = (
+        _open_workbook(path)
+        if isinstance(path, Path)
+        else load_workbook(path, read_only=True, data_only=False, keep_links=False)
+    )
     errors: list[str] = []
 
     try:
@@ -105,7 +109,14 @@ def read_employee_rows(path: Path) -> list[EmployeeImportRow]:
 
         sheet = workbook[EMPLOYEE_SHEET]
 
-        header_values = tuple(_cell_text(cell) for cell in next(sheet.iter_rows(min_row=1, max_row=1)))
+        if max_rows is not None:
+            if (sheet.max_column or 0) > 7 or (sheet.max_row or 0) > max_rows + 1:
+                raise WorkbookValidationError(['Workbook exceeds the allowed dimensions.'])
+            sheet.reset_dimensions()
+        header_values = tuple(
+            _cell_text(cell)
+            for cell in next(sheet.iter_rows(min_row=1, max_row=1, max_col=7 if max_rows is not None else None))
+        )
 
         while header_values and not header_values[-1]:
             header_values = header_values[:-1]
@@ -120,7 +131,9 @@ def read_employee_rows(path: Path) -> list[EmployeeImportRow]:
         rows: list[EmployeeImportRow] = []
         seen_personnel_numbers: set[str] = set()
 
-        for cells in sheet.iter_rows(min_row=2, max_col=len(header_values)):
+        for index, cells in enumerate(sheet.iter_rows(min_row=2, max_col=len(header_values)), start=2):
+            if max_rows is not None and index > max_rows + 1:
+                raise WorkbookValidationError(['Workbook exceeds the allowed dimensions.'])
             if all(cell.value is None for cell in cells):
                 continue
 

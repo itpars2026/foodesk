@@ -3,10 +3,13 @@
 from django.contrib.auth.models import Group
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, OperationalError, transaction
+from django.db.models import Exists, OuterRef, Q
 from django.views.decorators.debug import sensitive_variables
 
 from core.models import Building, CustomUser, Department, Profile
-from core.roles import EMPLOYEE_ROLE
+from core.permissions import IsHRFoodOrSuperAdmin
+from core.roles import EMPLOYEE_ROLE, HR_FOOD_ROLE
+from core.services.employee_import_hashing import prepare_password_hashes
 
 BATCH_SIZE = 500
 
@@ -35,14 +38,69 @@ def _create_references(model, numbers, existing):
     return existing
 
 
+def _require_import_actor(actor):
+    if actor is None or not actor.is_active:
+        raise ValidationError('Employee import is not authorized.')
+    if actor.is_superuser:
+        return
+    if (
+        actor.must_change_password
+        or not actor.groups.filter(name=HR_FOOD_ROLE).exists()
+        or not actor.has_perms(('core.add_customuser', 'core.change_customuser'))
+    ):
+        raise ValidationError('Employee import is not authorized.')
+
+
+def _locked_import_users(rows, actor_id):
+    personnel_numbers = {row.personnel_number for row in rows}
+    if actor_id is None:
+        return _locked_map(CustomUser, 'username', personnel_numbers), None
+
+    # Lock actor and targets in the same order used by employee group changes.
+    locked = list(
+        CustomUser.objects.select_for_update()
+        .filter(Q(username__in=personnel_numbers) | Q(pk=actor_id))
+        .annotate(
+            import_has_direct_permissions=Exists(
+                CustomUser.objects.filter(pk=OuterRef('pk'), user_permissions__isnull=False),
+            ),
+        )
+        .order_by('pk')
+        .prefetch_related('groups')
+    )
+    actor = next((user for user in locked if user.pk == actor_id), None)
+    _require_import_actor(actor)
+    return {user.username: user for user in locked if user.username in personnel_numbers}, actor
+
+
+def _can_import_target(actor, user, row):
+    if actor is None or user is None:
+        return True
+    if actor.pk == user.pk and not row.is_active:
+        return False
+    return IsHRFoodOrSuperAdmin.can_modify_employee_target(
+        actor,
+        user,
+        roles={group.name for group in user.groups.all()},
+        has_direct_permissions=user.import_has_direct_permissions,
+    )
+
+
 @sensitive_variables()
-def apply_employee_rows(rows, *, dry_run=False):
+def apply_employee_rows(rows, *, dry_run=False, actor_id=None, on_persist=None):
     """Prepare credentials before acquiring database row locks."""
 
     rows = tuple(rows)
 
+    # No actor is reserved for the existing trusted local management command.
+    # Web/worker callers must supply the authenticated job owner's ID.
+    if actor_id is not None:
+        _require_import_actor(CustomUser.objects.filter(pk=actor_id).first())
+
+    if dry_run and on_persist is not None:
+        raise ValueError('Dry run cannot finalize a job.')
     if dry_run:
-        return _persist_employee_rows(rows, dry_run=True)
+        return _persist_employee_rows(rows, dry_run=True, actor_id=actor_id)
 
     personnel_numbers = {row.personnel_number for row in rows}
 
@@ -61,19 +119,19 @@ def apply_employee_rows(rows, *, dry_run=False):
     if errors:
         raise ValidationError(errors)
 
-    password_hashes = {}
-
-    for row in rows:
-        if row.personnel_number not in existing_ids:
-            user = CustomUser(username=row.personnel_number)
-            user.set_password(row.national_id)
-            password_hashes[row.personnel_number] = user.password
+    password_hashes = prepare_password_hashes(
+        rows,
+        existing_ids,
+        parallel=actor_id is not None and on_persist is not None,
+    )
 
     try:
         return _persist_employee_rows(
             rows,
             existing_ids=existing_ids,
             password_hashes=password_hashes,
+            actor_id=actor_id,
+            on_persist=on_persist,
         )
     except (IntegrityError, OperationalError) as exc:
         sqlstate = getattr(exc.__cause__, 'sqlstate', None)
@@ -95,9 +153,11 @@ def _persist_employee_rows(
     dry_run=False,
     existing_ids=None,
     password_hashes=None,
+    actor_id=None,
+    on_persist=None,
 ):
     """Lock, revalidate and persist the entire workbook atomically."""
-    users = _locked_map(CustomUser, 'username', {row.personnel_number for row in rows})
+    users, actor = _locked_import_users(rows, actor_id)
     if existing_ids is not None:
         locked_ids = {username: user.pk for username, user in users.items()}
 
@@ -118,6 +178,8 @@ def _persist_employee_rows(
         building = buildings.get(row.building_number)
         department = departments.get(row.department_number)
         prefix = f'Employees!{row.row_number}: '
+        if not _can_import_target(actor, user, row):
+            errors.append(prefix + 'Protected account or insufficient permissions.')
         if user is None and not row.national_id:
             errors.append(prefix + 'national_id is required for new employees')
         if user is not None and user.pk not in profiles:
@@ -203,4 +265,6 @@ def _persist_employee_rows(
             ['personnel_number', 'building', 'department'],
             batch_size=BATCH_SIZE,
         )
+    if on_persist is not None:
+        on_persist(len(rows))
     return len(rows)

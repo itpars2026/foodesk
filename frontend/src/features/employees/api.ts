@@ -1,4 +1,4 @@
-import { api } from '@/api/client'
+import { api, apiClient } from '@/api/client'
 
 export type Employee = {
   id: number
@@ -124,4 +124,44 @@ export function updateEmployeeGroups(id: number, payload: EmployeeGroupChanges, 
   return api<EmployeeGroupsResponse>(`/employees/${id}/groups`, {
     method: 'PATCH', body: JSON.stringify(payload), signal,
   })
+}
+
+export type EmployeeImportStatus = 'pending' | 'processing' | 'completed' | 'failed'
+
+export type EmployeeImportJob = {
+  id: string
+  status: EmployeeImportStatus
+  total_rows: number
+  processed_rows: number
+  errors: string[]
+  created_at: string
+  started_at: string | null
+  finished_at: string | null
+}
+
+export type EmployeeImportPage = {
+  count: number
+  next: string | null
+  previous: string | null
+  results: EmployeeImportJob[]
+}
+
+export function isActiveEmployeeImport(job: EmployeeImportJob): boolean {
+  return job.status === 'pending' || job.status === 'processing'
+}
+
+export function listEmployeeImports(page: number, signal?: AbortSignal): Promise<EmployeeImportPage> {
+  return api<EmployeeImportPage>(`/employee-imports?page=${page}`, { signal })
+}
+
+export function submitEmployeeImport(file: File, signal?: AbortSignal): Promise<EmployeeImportJob> {
+  const body = new FormData()
+  body.append('file', file)
+  return api<EmployeeImportJob>('/employee-imports', { method: 'POST', body, signal })
+}
+
+export async function downloadEmployeeImportTemplate(signal?: AbortSignal): Promise<Blob> {
+  const response = await apiClient.get<Blob>('/employee-imports/template', { responseType: 'blob', signal })
+  signal?.throwIfAborted()
+  return response.data
 }

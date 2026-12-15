@@ -57,6 +57,10 @@ services:
       RESERVATION_CUTOFF_HOUR: ${DOCKER_COMPOSE_RESERVATION_CUTOFF_HOUR:-10}
       MONTHLY_SUBSIDY_CUTOFF_DAY: ${DOCKER_COMPOSE_MONTHLY_SUBSIDY_CUTOFF_DAY:-20}
       MONTHLY_SUBSIDY_ENABLED: ${DOCKER_COMPOSE_MONTHLY_SUBSIDY_ENABLED:-false}
+      EMPLOYEE_IMPORT_HASH_THREADS: ${EMPLOYEE_IMPORT_HASH_THREADS:-1}
+      EMPLOYEE_IMPORT_SOFT_TIMEOUT: ${EMPLOYEE_IMPORT_SOFT_TIMEOUT:-5400}
+      EMPLOYEE_IMPORT_HARD_TIMEOUT: ${EMPLOYEE_IMPORT_HARD_TIMEOUT:-5700}
+      EMPLOYEE_IMPORT_RECOVERY_TIMEOUT: ${EMPLOYEE_IMPORT_RECOVERY_TIMEOUT:-7200}
 
       DJANGO_ALLOWED_HOSTS: ${DJANGO_ALLOWED_HOSTS:-localhost,127.0.0.1,backend}
       DJANGO_CSRF_TRUSTED_ORIGINS: ${DJANGO_CSRF_TRUSTED_ORIGINS:-http://localhost:8000,http://localhost:5173,http://127.0.0.1:5173}
@@ -74,6 +78,7 @@ services:
     volumes:
       - ./backend:/app
       - food_media:/app/media
+      - food_employee_imports_dev:/var/lib/foodesk/employee-imports
     depends_on:
       db:
         condition: service_healthy
@@ -134,9 +139,10 @@ services:
       target: development
     volumes:
       - ./backend:/app
+      - food_employee_imports_dev:/var/lib/foodesk/employee-imports
     restart: unless-stopped
-    mem_limit: 512m
-    cpus: 1.0
+    mem_limit: ${CELERY_MEMORY_LIMIT:-512m}
+    cpus: ${CELERY_CPU_LIMIT:-1.0}
     stop_grace_period: 120s
     security_opt:
       - no-new-privileges:true
@@ -168,6 +174,7 @@ services:
 
 
 volumes:
+  food_employee_imports_dev:
   redis_data:
   postgres_data:
   food_media:

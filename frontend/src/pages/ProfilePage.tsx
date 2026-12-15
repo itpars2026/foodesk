@@ -3,7 +3,8 @@ import { useProfileDetailsForm } from '@/features/profile/hooks/useProfileDetail
 import { usePasswordChange } from '@/features/profile/hooks/usePasswordChange'
 import { useEmployeeCreation } from '@/features/profile/hooks/useEmployeeCreation'
 
-import { hasPermission, canCreateOrganizationReference, canCreateEmployee as hasEmployeeCreatePermission } from '@/app/permissions'
+import { hasPermission, canCreateOrganizationReference, canImportEmployees, canCreateEmployee as hasEmployeeCreatePermission } from '@/app/permissions'
+import { useEmployeeImports } from '@/features/employees/hooks/useEmployeeImports'
 import { useState } from 'react'
 import { useProfileSubmissionGuard } from '@/features/profile/hooks/useProfileSubmissionGuard'
 import { KeyRound, UserRound, UserRoundPlus, Users } from 'lucide-react'
@@ -31,6 +32,9 @@ export default function ProfilePage({ user }: { user: User }) {
   const { features } = useBranding()
   const subsidyEnabled = features.monthly_subsidy_enabled
   const canCreateEmployee = hasEmployeeCreatePermission(user)
+  const canImport = canImportEmployees(user)
+  const [importVisited, setImportVisited] = useState(false)
+  const importQuery = useEmployeeImports(user.id, canImport && importVisited)
   const canSearchEmployees = !user.must_change_password && hasPermission(user, 'core.view_customuser')
 
   const passwordForm = usePasswordChange(guard)
@@ -141,7 +145,16 @@ export default function ProfilePage({ user }: { user: User }) {
           onToggle={() => setExpandedSection((section) => section === 'create-employee' ? null : 'create-employee')}
           icon={<UserRoundPlus aria-hidden="true" size={18} />}
         >
-          <EmployeeCreationPanel form={employeeForm} options={options} guard={guard} canCreateReferences={canCreateOrganizationReference(user)} />
+          <EmployeeCreationPanel
+            form={employeeForm}
+            options={options}
+            guard={guard}
+            canCreateReferences={canCreateOrganizationReference(user)}
+            canImport={canImport}
+            userId={user.id}
+            importQuery={importQuery}
+            onOpenImport={() => setImportVisited(true)}
+          />
         </ProfileSection>
       )}
 

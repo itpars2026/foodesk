@@ -10,6 +10,8 @@ import type { useEmployeeCreation } from '@/features/profile/hooks/useEmployeeCr
 import type { useProfileSubmissionGuard } from '@/features/profile/hooks/useProfileSubmissionGuard'
 import EmployeeCreateForm from './EmployeeCreateForm'
 import ProfileSection from './ProfileSection'
+import EmployeeExcelImportForm from '@/features/employees/components/EmployeeExcelImportForm'
+import type { useEmployeeImports } from '@/features/employees/hooks/useEmployeeImports'
 
 type Kind = 'buildings' | 'departments'
 type Guard = ReturnType<typeof useProfileSubmissionGuard>
@@ -85,32 +87,50 @@ function ReferenceForm({ kind, guard, allowed, onCreated }: {
   )
 }
 
-export default function EmployeeCreationPanel({ form, options, guard, canCreateReferences }: {
+export default function EmployeeCreationPanel({ form, options, guard, canCreateReferences, canImport = false, userId, importQuery, onOpenImport }: {
   form: ReturnType<typeof useEmployeeCreation>
   options: ProfileOptions
   guard: Guard
   canCreateReferences: boolean
+  canImport?: boolean
+  userId?: number
+  importQuery?: ReturnType<typeof useEmployeeImports>
+  onOpenImport?: () => void
 }) {
+  const [mode, setMode] = useState<'manual' | 'excel'>('manual')
+  const showExcel = canImport && mode === 'excel' && userId !== undefined && importQuery !== undefined
   const [expanded, setExpanded] = useState<'employee' | Kind | null>('employee')
   function toggle(section: 'employee' | Kind) {
     setExpanded(current => current === section ? null : section)
   }
   return (
     <div className="flex flex-col gap-3">
-      <div className="flex gap-2" aria-label="روش افزودن">
-        <span className="rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-[var(--accent-contrast)]">ثبت دستی</span>
+      <div role="group" aria-label="روش افزودن" className={`grid w-full gap-1 self-start rounded-lg border border-line bg-surface p-1 sm:w-fit ${canImport ? 'grid-cols-2 sm:min-w-[280px]' : 'grid-cols-1'}`}>
+        <button type="button" aria-pressed={!showExcel} onClick={() => setMode('manual')}
+          className="min-h-11 rounded-md px-4 py-2 text-sm font-bold text-ink transition-colors hover:bg-active aria-pressed:bg-accent aria-pressed:text-[var(--accent-contrast)] sm:min-h-9">ثبت دستی</button>
+        {canImport && (
+          <button type="button" aria-pressed={showExcel} disabled={form.employeeBusy}
+            onClick={() => { onOpenImport?.(); setMode('excel') }}
+            className="min-h-11 rounded-md px-4 py-2 text-sm font-bold text-ink transition-colors hover:bg-active aria-pressed:bg-accent aria-pressed:text-[var(--accent-contrast)] sm:min-h-9 disabled:opacity-50">ورود از اکسل</button>
+        )}
       </div>
-      <ProfileSection compact id="manual-employee" title="افزودن کاربر" expanded={expanded === 'employee'} onToggle={() => toggle('employee')}>
-        <EmployeeCreateForm form={form} options={options} />
-      </ProfileSection>
-      {canCreateReferences && (
+      {showExcel ? (
+        <EmployeeExcelImportForm userId={userId} query={importQuery} guard={guard} />
+      ) : (
         <>
-          <ProfileSection compact id="manual-building" title="افزودن ساختمان" expanded={expanded === 'buildings'} onToggle={() => toggle('buildings')}>
-            <ReferenceForm kind="buildings" guard={guard} allowed={canCreateReferences} onCreated={form.setEmployeeBuilding} />
+          <ProfileSection compact id="manual-employee" title="افزودن کاربر" expanded={expanded === 'employee'} onToggle={() => toggle('employee')}>
+            <EmployeeCreateForm form={form} options={options} />
           </ProfileSection>
-          <ProfileSection compact id="manual-department" title="افزودن دپارتمان" expanded={expanded === 'departments'} onToggle={() => toggle('departments')}>
-            <ReferenceForm kind="departments" guard={guard} allowed={canCreateReferences} onCreated={form.setEmployeeDepartment} />
-          </ProfileSection>
+          {canCreateReferences && (
+            <>
+              <ProfileSection compact id="manual-building" title="افزودن ساختمان" expanded={expanded === 'buildings'} onToggle={() => toggle('buildings')}>
+                <ReferenceForm kind="buildings" guard={guard} allowed={canCreateReferences} onCreated={form.setEmployeeBuilding} />
+              </ProfileSection>
+              <ProfileSection compact id="manual-department" title="افزودن دپارتمان" expanded={expanded === 'departments'} onToggle={() => toggle('departments')}>
+                <ReferenceForm kind="departments" guard={guard} allowed={canCreateReferences} onCreated={form.setEmployeeDepartment} />
+              </ProfileSection>
+            </>
+          )}
         </>
       )}
     </div>

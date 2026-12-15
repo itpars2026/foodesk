@@ -20,6 +20,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 WORKDIR /app
 
+ENV EMPLOYEE_IMPORT_ROOT=/var/lib/foodesk/employee-imports
+RUN install -d -m 0700 "$EMPLOYEE_IMPORT_ROOT"
+
 # ==========================================
 # BUILDER
 # ==========================================
@@ -67,7 +70,8 @@ FROM python-base AS production
 RUN addgroup --system django \
     && adduser --system --ingroup django django \
     && mkdir -p /app/staticfiles /app/media \
-    && chown django:django /app/staticfiles /app/media
+    && chown django:django /app/staticfiles /app/media \
+    && install -d -m 0700 -o django -g django "$EMPLOYEE_IMPORT_ROOT"
 
 COPY --from=builder --chown=django:django \
     /opt/venv /opt/venv

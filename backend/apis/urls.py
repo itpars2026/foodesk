@@ -3,6 +3,7 @@ from rest_framework.routers import DefaultRouter
 from core.views import (
     AuthViewSet,
     ConfigViewSet,
+    EmployeeImportViewSet,
     EmployeeViewSet,
     GroupViewSet,
     HealthViewSet,
@@ -25,6 +26,7 @@ router.register('health', HealthViewSet, basename='health')
 router.register('config', ConfigViewSet, basename='config')
 router.register('auth', AuthViewSet, basename='auth')
 router.register('employees', EmployeeViewSet, basename='employee')
+router.register('employee-imports', EmployeeImportViewSet, basename='employee-import')
 router.register('groups', GroupViewSet, basename='group')
 router.register('permissions', PermissionViewSet, basename='permission')
 router.register('notifications', NotificationViewSet, basename='notification')
