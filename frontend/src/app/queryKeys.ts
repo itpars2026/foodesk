@@ -122,6 +122,8 @@ export const queryKeys = {
 
   employees: {
     all: ['private', 'employees'] as const,
+    importsRoot: (userId: number) => ['private', 'employees', 'imports', userId] as const,
+    imports: (userId: number, page: number) => ['private', 'employees', 'imports', userId, page] as const,
     searchRoot: ['private', 'employees', 'search'] as const,
     search: (query: string) =>
       ['private', 'employees', 'search', query] as const,

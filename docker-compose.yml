@@ -51,6 +51,10 @@ services:
       RESERVATION_CUTOFF_HOUR: ${DOCKER_COMPOSE_RESERVATION_CUTOFF_HOUR:-10}
       MONTHLY_SUBSIDY_CUTOFF_DAY: ${DOCKER_COMPOSE_MONTHLY_SUBSIDY_CUTOFF_DAY:-20}
       MONTHLY_SUBSIDY_ENABLED: ${DOCKER_COMPOSE_MONTHLY_SUBSIDY_ENABLED:-false}
+      EMPLOYEE_IMPORT_HASH_THREADS: ${EMPLOYEE_IMPORT_HASH_THREADS:-1}
+      EMPLOYEE_IMPORT_SOFT_TIMEOUT: ${EMPLOYEE_IMPORT_SOFT_TIMEOUT:-5400}
+      EMPLOYEE_IMPORT_HARD_TIMEOUT: ${EMPLOYEE_IMPORT_HARD_TIMEOUT:-5700}
+      EMPLOYEE_IMPORT_RECOVERY_TIMEOUT: ${EMPLOYEE_IMPORT_RECOVERY_TIMEOUT:-7200}
 
       POSTGRES_DB: ${POSTGRES_DB:-food_reservation}
       POSTGRES_USER: foodesk_runtime
@@ -66,6 +70,7 @@ services:
 
     volumes:
     - food_media:/app/media
+    - food_employee_imports:/var/lib/foodesk/employee-imports
     - django_static:/app/staticfiles
 
     depends_on:
@@ -138,8 +143,8 @@ services:
     group_add:
       - "1000"
     restart: unless-stopped
-    mem_limit: 512m
-    cpus: 1.0
+    mem_limit: ${CELERY_MEMORY_LIMIT:-512m}
+    cpus: ${CELERY_CPU_LIMIT:-1.0}
     stop_grace_period: 120s
     security_opt:
       - no-new-privileges:true
@@ -148,6 +153,8 @@ services:
       - django_secret_key
       - redis_password
       - postgres_runtime_password
+    volumes:
+      - food_employee_imports:/var/lib/foodesk/employee-imports
     command: ["celery", "-A", "config", "worker", "--loglevel=INFO", "--pool=prefork", "--concurrency=1", "--hostname=food@%h"]
     depends_on:
       db:
@@ -248,6 +255,7 @@ services:
       start_period: 10s
 
 volumes:
+  food_employee_imports:
   redis_data:
   postgres_data: null
   django_static: null

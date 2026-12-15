@@ -40,6 +40,15 @@ export function canCreateOrganizationReference(user: User): boolean {
   )
 }
 
+// Keep this presentation guard aligned with CanImportEmployees on the API.
+export function canImportEmployees(user: User): boolean {
+  return user.is_active && (user.is_superuser || (
+    !user.must_change_password && user.roles.includes('hrFood') &&
+    hasPermission(user, 'core.add_customuser') &&
+    hasPermission(user, 'core.change_customuser')
+  ))
+}
+
 export function canAccessCatalog(user: User): boolean {
   return isManager(user) ||
     hasPermission(user, 'food.view_menucategory') ||

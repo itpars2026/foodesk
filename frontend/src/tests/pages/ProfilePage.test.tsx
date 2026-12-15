@@ -813,3 +813,229 @@ describe('Profile password generation safety', () => {
     }
   })
 })
+
+const importPermissions = ['core.add_customuser', 'core.change_customuser']
+const importJob = {
+  id: '01a2783f-cf1b-79ef-954a-f047ac050290',
+  status: 'pending',
+  total_rows: 0,
+  processed_rows: 0,
+  errors: [] as string[],
+  created_at: '2026-12-15T05:00:00Z',
+  started_at: null,
+  finished_at: null,
+}
+
+function importPage(results: (typeof importJob)[]) {
+  return HttpResponse.json({ count: results.length, next: null, previous: null, results })
+}
+
+async function openExcelImport() {
+  const { user } = await openCreationForm()
+  await user.click(screen.getByRole('button', { name: 'ورود از اکسل' }))
+  return { user, region: screen.getByRole('region', { name: 'ورود گروهی کارکنان' }) }
+}
+
+describe('Employee Excel import', () => {
+  it.each([
+    { roles: ['hrFood'], permissions: ['core.add_customuser'] },
+    { roles: ['EmployeeOperator'], permissions: importPermissions },
+  ])('does not expose Excel import to unauthorized employee creators', async ({ roles, permissions }) => {
+    mockProfile(roles, false, permissions)
+    renderWithQueryClient(<ProfilePage user={sessionUser} />)
+    await openCreationForm()
+    expect(screen.queryByRole('button', { name: 'ورود از اکسل' })).not.toBeInTheDocument()
+  })
+
+  it.each([false, true])('shows both methods for authorized hrFood or superuser (%s)', async isSuperuser => {
+    mockProfile(isSuperuser ? [] : ['hrFood'], isSuperuser, isSuperuser ? [] : importPermissions)
+    server.use(http.get('*/api/v1/employee-imports', () => importPage([])))
+    renderWithQueryClient(<ProfilePage user={sessionUser} />)
+    const { user, region } = await openExcelImport()
+    expect(await within(region).findByText('هنوز فایلی ارسال نشده است.')).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'ثبت دستی' }))
+    expect(screen.getByRole('button', { name: 'ایجاد کاربر' })).toBeInTheDocument()
+  })
+
+  it('selects a dropped workbook, clears it and toggles history', async () => {
+    mockProfile(['hrFood'], false, importPermissions)
+    server.use(http.get('*/api/v1/employee-imports', () => importPage([])))
+    renderWithQueryClient(<ProfilePage user={sessionUser} />)
+    const { user, region } = await openExcelImport()
+    await within(region).findByText('هنوز فایلی ارسال نشده است.')
+    const picker = within(region).getByText('انتخاب فایل اکسل')
+    const workbook = new File(['test'], 'dropped.xlsx')
+    fireEvent.drop(picker, { dataTransfer: { files: [workbook] } })
+    expect(within(region).getByText('dropped.xlsx')).toBeInTheDocument()
+    expect(within(region).getByRole('button', { name: 'ارسال برای پردازش' })).toBeEnabled()
+    await user.click(within(region).getByRole('button', { name: 'حذف فایل' }))
+    expect(within(region).queryByText('dropped.xlsx')).not.toBeInTheDocument()
+    expect(within(region).getByRole('button', { name: 'ارسال برای پردازش' })).toBeDisabled()
+    const history = within(region).getByRole('button', { name: /تاریخچه ورود اکسل/ })
+    expect(history).toHaveAttribute('aria-expanded', 'false')
+    await user.click(history)
+    expect(history).toHaveAttribute('aria-expanded', 'true')
+  })
+
+  it('rejects invalid files without submitting them', async () => {
+    mockProfile(['hrFood'], false, importPermissions)
+    let submissions = 0
+    server.use(
+      http.get('*/api/v1/employee-imports', () => importPage([])),
+      http.post('*/api/v1/employee-imports', () => { submissions += 1; return HttpResponse.json(importJob) }),
+    )
+    renderWithQueryClient(<ProfilePage user={sessionUser} />)
+    const { region } = await openExcelImport()
+    await within(region).findByText('هنوز فایلی ارسال نشده است.')
+    const input = within(region).getByLabelText('انتخاب فایل اکسل')
+    fireEvent.change(input, { target: { files: [new File(['test'], 'employees.csv')] } })
+    expect(within(region).getByRole('alert')).toHaveTextContent('پسوند xlsx')
+    expect(within(region).getByRole('button', { name: 'ارسال برای پردازش' })).toBeDisabled()
+    expect(submissions).toBe(0)
+  })
+
+  it('submits multipart once, polls to completion and refreshes related caches', async () => {
+    mockProfile(['hrFood'], false, importPermissions)
+
+    const { apiClient } = await import('@/api/client')
+
+    let submissions = 0
+    let completed = false
+
+    const workbook = new File(['test'], 'employees.xlsx')
+
+    const interceptor = apiClient.interceptors.request.use(config => {
+      if (
+        config.url === '/employee-imports' &&
+        config.method?.toLowerCase() === 'post'
+      ) {
+        config.adapter = async request => {
+          expect(request.data).toBeInstanceOf(FormData)
+
+          const body = request.data as FormData
+          const uploaded = body.get('file')
+
+          expect(uploaded).toBe(workbook)
+          expect(Array.from(body.keys())).toEqual(['file'])
+
+          submissions += 1
+
+          return {
+            data: importJob,
+            status: 202,
+            statusText: 'Accepted',
+            headers: {},
+            config: request,
+          }
+        }
+      }
+
+      return config
+    })
+
+    try {
+      server.use(
+        http.get('*/api/v1/employee-imports', () =>
+          importPage(submissions ? [completed ? {
+            ...importJob,
+            status: 'completed',
+            total_rows: 2,
+            processed_rows: 2,
+          } : importJob] : []),
+        ),
+      )
+
+      const { queryClient } = renderWithQueryClient(
+        <ProfilePage user={sessionUser} />,
+      )
+
+      queryClient.setQueryDefaults(
+        queryKeys.groups.employees,
+        { gcTime: 300000 },
+      )
+
+      queryClient.setQueryData(queryKeys.groups.employees, [])
+
+      const { user, region } = await openExcelImport()
+
+      await within(region).findByText('هنوز فایلی ارسال نشده است.')
+
+      await user.upload(
+        within(region).getByLabelText('انتخاب فایل اکسل'),
+        workbook,
+      )
+
+      const submit = within(region).getByRole('button', {
+        name: 'ارسال برای پردازش',
+      })
+
+      act(() => {
+        fireEvent.click(submit)
+        fireEvent.click(submit)
+      })
+
+      expect(
+        await within(region).findByText('در صف پردازش'),
+      ).toBeInTheDocument()
+
+      expect(submissions).toBe(1)
+      expect(queryClient.getMutationCache().getAll()).toHaveLength(0)
+
+      completed = true
+
+      expect(
+        await within(region).findByText(
+          'پردازش موفق',
+          {},
+          { timeout: 6500 },
+        ),
+      ).toBeInTheDocument()
+
+      await waitFor(() => expect(
+        queryClient.getQueryState(
+          queryKeys.groups.employees,
+        )?.isInvalidated,
+      ).toBe(true))
+
+      console.info('EMPLOYEE_IMPORT_UPLOAD_ONCE=SUCCESS')
+      console.info('EMPLOYEE_IMPORT_POLLING=SUCCESS')
+      console.info('EMPLOYEE_IMPORT_CACHE_REFRESH=SUCCESS')
+    } finally {
+      apiClient.interceptors.request.eject(interceptor)
+    }
+  }, 10000)
+
+  it('recovers an existing processing job and displays translated row errors', async () => {
+    mockProfile(['hrFood'], false, importPermissions)
+    let failed = false
+    server.use(http.get('*/api/v1/employee-imports', () => importPage([failed ? {
+      ...importJob, status: 'failed', errors: ['Employees!2: Duplicate personnel number.'],
+    } : { ...importJob, status: 'processing', total_rows: 4 }])))
+    renderWithQueryClient(<ProfilePage user={sessionUser} />)
+    const { user, region } = await openExcelImport()
+    expect(await within(region).findByText('در حال پردازش')).toBeInTheDocument()
+    expect(within(region).getByLabelText('انتخاب فایل اکسل')).toBeDisabled()
+    expect(within(region).getByText(/ثبت نهایی هنوز تکمیل نشده است/)).toBeInTheDocument()
+    failed = true
+    await user.click(within(region).getByRole('button', { name: 'به‌روزرسانی وضعیت' }))
+    expect(await within(region).findByText('پردازش ناموفق')).toBeInTheDocument()
+    await user.click(within(region).getByText(/جزئیات خطا/))
+    expect(within(region).getByText(/کد پرسنلی تکراری است/)).toBeInTheDocument()
+  })
+
+  it('does not submit after session closure', async () => {
+    mockProfile(['hrFood'], false, importPermissions)
+    let submissions = 0
+    server.use(
+      http.get('*/api/v1/employee-imports', () => importPage([])),
+      http.post('*/api/v1/employee-imports', () => { submissions += 1; return HttpResponse.json(importJob) }),
+    )
+    const { mutationScope } = renderWithQueryClient(<ProfilePage user={sessionUser} />)
+    const { user, region } = await openExcelImport()
+    await within(region).findByText('هنوز فایلی ارسال نشده است.')
+    await user.upload(within(region).getByLabelText('انتخاب فایل اکسل'), new File(['test'], 'employees.xlsx'))
+    mutationScope.close()
+    fireEvent.click(within(region).getByRole('button', { name: 'ارسال برای پردازش' }))
+    expect(submissions).toBe(0)
+  })
+})

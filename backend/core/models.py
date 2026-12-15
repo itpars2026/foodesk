@@ -9,6 +9,8 @@ from django.utils.crypto import salted_hmac
 
 from typing import ClassVar
 
+from uuid6 import uuid7
+
 from common.querysets import ActiveQuerySet
 from core.base_models import TimeStampedModel
 from core.managers import CustomUserManager, SiteSettingsManager
@@ -253,3 +255,51 @@ class MonthlySubsidyPreference(TimeStampedModel):
 
     def __str__(self):
         return f'{self.profile_id}: {self.jalali_year}/{self.jalali_month:02d}'
+
+
+class EmployeeImportJob(models.Model):
+    """Private workbook processing state; no credentials or file contents."""
+
+    class Status(models.TextChoices):
+        PENDING = 'pending', 'Pending'
+        PROCESSING = 'processing', 'Processing'
+        COMPLETED = 'completed', 'Completed'
+        FAILED = 'failed', 'Failed'
+
+    id = models.UUIDField(primary_key=True, default=uuid7, editable=False)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        related_name='employee_import_jobs',
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.PENDING)
+    total_rows = models.PositiveIntegerField(default=0)
+    processed_rows = models.PositiveIntegerField(default=0)
+    errors = models.JSONField(default=list, blank=True)
+    attempt_token = models.UUIDField(null=True, blank=True, editable=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ('-created_at',)
+        default_permissions = ()
+        constraints = [
+            models.UniqueConstraint(
+                fields=('created_by',),
+                condition=Q(status__in=('pending', 'processing')),
+                name='core_one_active_employee_import',
+            ),
+            models.CheckConstraint(
+                condition=Q(status__in=('pending', 'processing', 'completed', 'failed')),
+                name='core_employee_import_valid_status',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    Q(status='completed', total_rows__gt=0, processed_rows=F('total_rows'))
+                    | (~Q(status='completed') & Q(processed_rows=0))
+                ),
+                name='core_employee_import_committed_rows',
+            ),
+        ]
