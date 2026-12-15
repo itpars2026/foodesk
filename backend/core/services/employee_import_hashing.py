@@ -83,5 +83,5 @@ def prepare_password_hashes(rows, existing_ids, *, parallel=False):
         # Keep at most one batch in flight. On a soft timeout or hashing error,
         # executor shutdown must not wait for the rest of a large workbook.
         for offset in range(0, len(new_rows), threads):
-            hashes.update(executor.map(_hash_employee_password, new_rows[offset:offset + threads]))
+            hashes.update(executor.map(_hash_employee_password, new_rows[offset : offset + threads]))
     return hashes
