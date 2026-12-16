@@ -21,13 +21,14 @@ class EmployeeImportAuthorizationTests(TestCase):
             first_name=first_name,
         )
 
-    def setUp(self):
-        self.actor = CustomUser.objects.create_user(
+    @classmethod
+    def setUpTestData(cls):
+        cls.actor = CustomUser.objects.create_user(
             username='990001',
             password='test-password',
             must_change_password=False,
         )
-        self.actor.groups.add(Group.objects.get(name='hrFood'))
+        cls.actor.groups.add(Group.objects.get(name='hrFood'))
 
     def make_target(self, username):
         apply_employee_rows([self.row(username)])

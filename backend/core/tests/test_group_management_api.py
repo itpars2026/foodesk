@@ -322,15 +322,12 @@ class GroupManagementAPITests(TestCase):
 
 
 class MonthlyPricingGroupIntegrationTests(TestCase):
-    def setUp(self):
-        from rest_framework.test import APIClient
-
+    @classmethod
+    def setUpTestData(cls):
         from django.contrib.auth import get_user_model
         from django.contrib.auth.models import Permission
 
-        self.client = APIClient()
-
-        self.admin = get_user_model().objects.create_user(
+        cls.admin = get_user_model().objects.create_user(
             username='monthly-group-admin',
             password='test-password',
             is_superuser=True,
@@ -338,25 +335,30 @@ class MonthlyPricingGroupIntegrationTests(TestCase):
             must_change_password=False,
         )
 
-        self.employee = get_user_model().objects.create_user(
+        cls.employee = get_user_model().objects.create_user(
             username='monthly-group-employee',
             password='test-password',
             must_change_password=False,
         )
 
-        self.permission_codes = {
+        cls.permission_codes = {
             'view_monthly_pricing',
             'manage_monthly_pricing',
             'lock_monthly_pricing',
         }
 
-        self.permissions = {
+        cls.permissions = {
             permission.codename: permission.pk
             for permission in Permission.objects.filter(
                 content_type__app_label='food',
-                codename__in=self.permission_codes,
+                codename__in=cls.permission_codes,
             )
         }
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.client = APIClient()
 
         self.assertEqual(
             set(self.permissions),

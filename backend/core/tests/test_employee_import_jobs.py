@@ -9,8 +9,9 @@ from core.models import CustomUser, EmployeeImportJob
 
 
 class EmployeeImportJobTests(TestCase):
-    def setUp(self):
-        self.actor = CustomUser.objects.create_user(username='job-operator')
+    @classmethod
+    def setUpTestData(cls):
+        cls.actor = CustomUser.objects.create_user(username='job-operator')
 
     def test_only_one_active_job_per_actor(self):
         job = EmployeeImportJob.objects.create(created_by=self.actor)
