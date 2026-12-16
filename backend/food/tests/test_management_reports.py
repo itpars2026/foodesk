@@ -539,12 +539,12 @@ class ManagementReportTests(TestCase):
                 'وضعیت رزرو',
             ),
         )
-        self.assertEqual(workbook.sheetnames, ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'])  # noqa: RUF001
+        self.assertEqual(workbook.sheetnames, ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'])
         # Every defined catalog item has a column, even if not ordered.
         self.assertEqual(rows[2][6:10], (0, 0, 0, 0))
         order_rows = list(workbook['سفارش'].values)
         self.assertEqual(order_rows[1][3:8], (4, 3, 1, 2, 1))
-        delivery_rows = list(workbook['تحویل ساختمان‌ها'].values)  # noqa: RUF001
+        delivery_rows = list(workbook['تحویل ساختمان‌ها'].values)
         self.assertEqual(delivery_rows[0][-5:], ('Side A', 'Side B', 'Drink A', 'Drink B', 'وضعیت رزرو'))
 
         # Identifiers preserve their original leading zeros.
@@ -594,15 +594,15 @@ class ManagementReportTests(TestCase):
         )
         self.assertEqual(response.status_code, 200, response.content)
         workbook = load_workbook(BytesIO(response.content))
-        self.assertEqual(workbook.sheetnames, ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'])  # noqa: RUF001
+        self.assertEqual(workbook.sheetnames, ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'])
         details = list(workbook['جزئیات رزرو'].values)
         self.assertEqual([row[1] for row in details[1:]], ['2101', '2102', '2301'])
         self.assertEqual(details[0][-3:], ('Unused Side', 'Unused Drink', 'وضعیت رزرو'))
         self.assertTrue(all(row[-3:] == (0, 0, 'رزرو شده') for row in details[1:]))
-        delivery = list(workbook['تحویل ساختمان‌ها'].values)  # noqa: RUF001
+        delivery = list(workbook['تحویل ساختمان‌ها'].values)
         self.assertEqual([(row[0], row[4]) for row in delivery[1:]], [('21', 3), ('23', 3)])
         self.assertEqual([row[-3:] for row in delivery[1:]], [(0, 0, 'رزرو شده'), (0, 0, 'رزرو شده')])
-        self.assertEqual(workbook['تحویل ساختمان‌ها'].cell(2, 1).number_format, '@')  # noqa: RUF001
+        self.assertEqual(workbook['تحویل ساختمان‌ها'].cell(2, 1).number_format, '@')
         workbook.close()
 
     def test_buildings_report_groups_active_reservations_by_day(self):
@@ -891,7 +891,7 @@ class ManagementReportTests(TestCase):
         workbook = load_workbook(BytesIO(response.content))
         self.assertEqual(
             workbook.sheetnames,
-            ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'],  # noqa: RUF001
+            ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'],
         )
         workbook.close()
 
