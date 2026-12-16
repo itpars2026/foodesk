@@ -30,6 +30,15 @@ def create_user_in_group(username: str, group_name: str) -> CustomUser:
     return user
 
 
+def create_report_employee(personnel_number: str) -> CustomUser:
+    return create_employee(
+        national_id='0012345678',
+        personnel_number=personnel_number,
+        building_number='07',
+        department_number='003',
+    )
+
+
 class ManagementReportTests(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -64,12 +73,7 @@ class ManagementReportTests(TestCase):
 
     def test_viewer_can_read_daily_report_with_current_toman_totals(self):
         viewer = create_user_in_group('viewer-002', VIEWER_ROLE)
-        employee = create_employee(
-            national_id='0012345678',
-            personnel_number='report-001',
-            building_number='07',
-            department_number='003',
-        )
+        employee = create_report_employee('report-001')
         menu_food = Food.objects.create(
             name='Ghormeh sabzi',
             price=1_000_000,
@@ -142,12 +146,7 @@ class ManagementReportTests(TestCase):
     def test_daily_report_multiselect_excludes_history_and_cancellations(self):
         viewer = create_user_in_group('viewer-multi', VIEWER_ROLE)
 
-        employee = create_employee(
-            national_id='0012345678',
-            personnel_number='report-multi',
-            building_number='07',
-            department_number='003',
-        )
+        employee = create_report_employee('report-multi')
 
         food = Food.objects.create(
             name='Multi Food',
@@ -259,12 +258,7 @@ class ManagementReportTests(TestCase):
         from openpyxl import load_workbook
 
         viewer = create_user_in_group('viewer-excel', VIEWER_ROLE)
-        employee = create_employee(
-            national_id='0012345678',
-            personnel_number='report-excel',
-            building_number='07',
-            department_number='003',
-        )
+        employee = create_report_employee('report-excel')
 
         food = Food.objects.create(
             name='Excel Multi Food',
@@ -378,15 +372,7 @@ class ManagementReportTests(TestCase):
             food=food,
         )
 
-        employees = {
-            number: create_employee(
-                national_id='0012345678',
-                personnel_number=number,
-                building_number='07',
-                department_number='003',
-            )
-            for number in ('0010', '0002', '0001', '0099')
-        }
+        employees = {number: create_report_employee(number) for number in ('0010', '0002', '0001', '0099')}
 
         prepare_monthly_prices(first_day, second_day)
 
@@ -553,12 +539,12 @@ class ManagementReportTests(TestCase):
                 'وضعیت رزرو',
             ),
         )
-        self.assertEqual(workbook.sheetnames, ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'])
+        self.assertEqual(workbook.sheetnames, ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'])  # noqa: RUF001
         # Every defined catalog item has a column, even if not ordered.
         self.assertEqual(rows[2][6:10], (0, 0, 0, 0))
         order_rows = list(workbook['سفارش'].values)
         self.assertEqual(order_rows[1][3:8], (4, 3, 1, 2, 1))
-        delivery_rows = list(workbook['تحویل ساختمان‌ها'].values)
+        delivery_rows = list(workbook['تحویل ساختمان‌ها'].values)  # noqa: RUF001
         self.assertEqual(delivery_rows[0][-5:], ('Side A', 'Side B', 'Drink A', 'Drink B', 'وضعیت رزرو'))
 
         # Identifiers preserve their original leading zeros.
@@ -592,12 +578,7 @@ class ManagementReportTests(TestCase):
 
         prepare_monthly_prices(day)
         for idx, building in enumerate(('2101', '2102', '2301')):
-            employee = create_employee(
-                national_id='0012345678',
-                personnel_number=f'prefix-{idx}',
-                building_number='07',
-                department_number='003',
-            )
+            employee = create_report_employee(f'prefix-{idx}')
             reservation = Reservation.objects.create(user=employee, menu=day)
             ReservationItem.objects.create(
                 reservation=reservation,
@@ -613,15 +594,15 @@ class ManagementReportTests(TestCase):
         )
         self.assertEqual(response.status_code, 200, response.content)
         workbook = load_workbook(BytesIO(response.content))
-        self.assertEqual(workbook.sheetnames, ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'])
+        self.assertEqual(workbook.sheetnames, ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'])  # noqa: RUF001
         details = list(workbook['جزئیات رزرو'].values)
         self.assertEqual([row[1] for row in details[1:]], ['2101', '2102', '2301'])
         self.assertEqual(details[0][-3:], ('Unused Side', 'Unused Drink', 'وضعیت رزرو'))
         self.assertTrue(all(row[-3:] == (0, 0, 'رزرو شده') for row in details[1:]))
-        delivery = list(workbook['تحویل ساختمان‌ها'].values)
+        delivery = list(workbook['تحویل ساختمان‌ها'].values)  # noqa: RUF001
         self.assertEqual([(row[0], row[4]) for row in delivery[1:]], [('21', 3), ('23', 3)])
         self.assertEqual([row[-3:] for row in delivery[1:]], [(0, 0, 'رزرو شده'), (0, 0, 'رزرو شده')])
-        self.assertEqual(workbook['تحویل ساختمان‌ها'].cell(2, 1).number_format, '@')
+        self.assertEqual(workbook['تحویل ساختمان‌ها'].cell(2, 1).number_format, '@')  # noqa: RUF001
         workbook.close()
 
     def test_buildings_report_groups_active_reservations_by_day(self):
@@ -633,15 +614,7 @@ class ManagementReportTests(TestCase):
         )
         building_07 = Building.objects.get(number='07')
 
-        employees = {
-            number: create_employee(
-                national_id='0012345678',
-                personnel_number=number,
-                building_number='07',
-                department_number='003',
-            )
-            for number in ('b-001', 'b-002', 'b-003', 'b-004')
-        }
+        employees = {number: create_report_employee(number) for number in ('b-001', 'b-002', 'b-003', 'b-004')}
 
         food = Food.objects.create(
             name='Building Report Food',
@@ -810,12 +783,7 @@ class ManagementReportTests(TestCase):
         self.assertIn('to', response.json())
 
     def test_employee_cannot_access_buildings_report(self):
-        employee = create_employee(
-            national_id='0012345678',
-            personnel_number='buildings-denied',
-            building_number='07',
-            department_number='003',
-        )
+        employee = create_report_employee('buildings-denied')
         employee.must_change_password = False
         employee.save(update_fields=['must_change_password'])
 
@@ -829,12 +797,7 @@ class ManagementReportTests(TestCase):
         self.assertEqual(response.status_code, 403)
 
     def test_employee_cannot_access_management_reports(self):
-        employee = create_employee(
-            national_id='0012345678',
-            personnel_number='report-003',
-            building_number='07',
-            department_number='003',
-        )
+        employee = create_report_employee('report-003')
         employee.must_change_password = False
         employee.save(update_fields=('must_change_password',))
         self.client.force_login(employee)
@@ -928,7 +891,7 @@ class ManagementReportTests(TestCase):
         workbook = load_workbook(BytesIO(response.content))
         self.assertEqual(
             workbook.sheetnames,
-            ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'],
+            ['جزئیات رزرو', 'سفارش', 'تحویل ساختمان‌ها', 'وضعیت سوبسید'],  # noqa: RUF001
         )
         workbook.close()
 
