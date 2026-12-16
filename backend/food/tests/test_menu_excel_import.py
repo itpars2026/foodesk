@@ -51,8 +51,9 @@ def _save_menu_workbook(path, *, rows, side_rows=(), drink_rows=()):
 
 
 class MonthlyMenuExcelImportTests(TestCase):
-    def setUp(self):
-        self.actor = get_user_model().objects.create_user(
+    @classmethod
+    def setUpTestData(cls):
+        cls.actor = get_user_model().objects.create_user(
             username='monthly-excel-admin',
             password='test-password',
             is_superuser=True,
@@ -60,14 +61,23 @@ class MonthlyMenuExcelImportTests(TestCase):
             must_change_password=False,
         )
         MenuCategory.objects.create(name='دسته آزمایشی', slug='iranian', sort_order=1)
+
+    def setUp(self):
         self._temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(self._temp_dir.cleanup)
         self.tmp_path = Path(self._temp_dir.name)
 
-    def test_import_monthly_menu_snapshots_monthly_price_and_dry_run_is_read_only(self):
+    def prepare_monthly_menu(self, *, container_price=100_000, special_container_price=200_000):
         path = self.tmp_path / 'monthly-menu.xlsx'
-        _save_menu_workbook(path, rows=[['2099-01-02', 'iranian', 'Ghormeh sabzi', 1_200_000, 100_000, 200_000]])
-        Food.objects.create(name='Ghormeh sabzi', price=1_000_000, container_price=100_000)
+        _save_menu_workbook(
+            path,
+            rows=[['2099-01-02', 'iranian', 'Ghormeh sabzi', 1_200_000, container_price, special_container_price]],
+        )
+        food = Food.objects.create(name='Ghormeh sabzi', price=1_000_000, container_price=100_000)
+        return path, food
+
+    def test_import_monthly_menu_snapshots_monthly_price_and_dry_run_is_read_only(self):
+        path, _ = self.prepare_monthly_menu()
 
         call_command('import_monthly_menu', path, actor=self.actor.username, dry_run=True)
         assert Menu.objects.count() == 0
@@ -100,9 +110,7 @@ class MonthlyMenuExcelImportTests(TestCase):
         assert menu.food.container_price == 100_000
 
     def test_monthly_import_is_idempotent_and_keeps_prior_menu_dates(self):
-        path = self.tmp_path / 'monthly-menu.xlsx'
-        _save_menu_workbook(path, rows=[['2099-01-02', 'iranian', 'Ghormeh sabzi', 1_200_000, 100_000, 200_000]])
-        food = Food.objects.create(name='Ghormeh sabzi', price=1_000_000, container_price=100_000)
+        path, food = self.prepare_monthly_menu()
         old_menu = Menu.objects.create(
             category=MenuCategory.objects.get(slug='iranian'), date=date(2098, 12, 2), food=food, food_price=1_050_000
         )
@@ -139,9 +147,7 @@ class MonthlyMenuExcelImportTests(TestCase):
         assert Menu.objects.count() == 0
 
     def test_monthly_import_rejects_changed_existing_date_without_overwriting(self):
-        path = self.tmp_path / 'monthly-menu.xlsx'
-        _save_menu_workbook(path, rows=[['2099-01-02', 'iranian', 'Ghormeh sabzi', 1_200_000, 100_000, 200_000]])
-        food = Food.objects.create(name='Ghormeh sabzi', price=1_000_000, container_price=100_000)
+        path, food = self.prepare_monthly_menu()
         existing = Menu.objects.create(
             category=MenuCategory.objects.get(slug='iranian'), date=date(2099, 1, 2), food=food, food_price=1_500_000
         )
@@ -185,9 +191,7 @@ class MonthlyMenuExcelImportTests(TestCase):
         )
 
     def test_monthly_import_uses_more_expensive_container_price(self):
-        path = self.tmp_path / 'monthly-menu.xlsx'
-        _save_menu_workbook(path, rows=[['2099-01-02', 'iranian', 'Ghormeh sabzi', 1_200_000, 180_000, 140_000]])
-        Food.objects.create(name='Ghormeh sabzi', price=1_000_000, container_price=100_000)
+        path, _ = self.prepare_monthly_menu(container_price=180_000, special_container_price=140_000)
 
         call_command('import_monthly_menu', path, actor=self.actor.username)
 
@@ -1181,12 +1185,9 @@ class MonthlyMenuExcelImportTests(TestCase):
 class MonthlyMenuExcelAPITests(TestCase):
     base_url = '/api/v1/monthly-pricing'
 
-    def setUp(self):
-        from rest_framework.test import APIClient
-
-        self.client = APIClient()
-
-        self.actor = get_user_model().objects.create_user(
+    @classmethod
+    def setUpTestData(cls):
+        cls.actor = get_user_model().objects.create_user(
             username='excel-api-admin',
             password='test-password',
             is_superuser=True,
@@ -1194,34 +1195,34 @@ class MonthlyMenuExcelAPITests(TestCase):
             must_change_password=False,
         )
 
-        self.client.force_authenticate(user=self.actor)
-
         MenuCategory.objects.create(
             name='Test category',
             slug='iranian',
             sort_order=1,
         )
 
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'monthly-menu.xlsx'
+            _save_menu_workbook(
+                path,
+                rows=[['2099-01-02', 'iranian', 'Test food', 120000, 10000, 20000]],
+                side_rows=[['Test side', 15000]],
+                drink_rows=[['Test drink', 10000]],
+            )
+            cls.workbook_bytes = path.read_bytes()
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.client = APIClient()
+        self.client.force_authenticate(user=self.actor)
+
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
 
         self.path = Path(folder.name) / 'monthly-menu.xlsx'
 
-        _save_menu_workbook(
-            self.path,
-            rows=[
-                [
-                    '2099-01-02',
-                    'iranian',
-                    'Test food',
-                    120000,
-                    10000,
-                    20000,
-                ],
-            ],
-            side_rows=[['Test side', 15000]],
-            drink_rows=[['Test drink', 10000]],
-        )
+        self.path.write_bytes(self.workbook_bytes)
 
     def upload(self, action, **data):
         from django.core.files.uploadedfile import SimpleUploadedFile
