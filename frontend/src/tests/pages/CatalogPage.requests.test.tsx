@@ -189,7 +189,7 @@ async function openSideForm(
   )
 }
 
-async function createSide(
+async function fillSideForm(
   user: ReturnType<typeof userEvent.setup>,
   name: string,
 ) {
@@ -204,6 +204,13 @@ async function createSide(
     }),
     '25000',
   )
+}
+
+async function createSide(
+  user: ReturnType<typeof userEvent.setup>,
+  name: string,
+) {
+  await fillSideForm(user, name)
 
   await user.click(
     screen.getByRole('button', {
@@ -222,8 +229,8 @@ async function createSide(
 }
 
 describe('Catalog HTTP request efficiency', () => {
-  it('measures initial catalog loading', async () => {
-    const { requests } = await openCatalog()
+  it('loads the catalog once and refreshes each resource once', async () => {
+    const { requests, user } = await openCatalog()
 
     expect(requests).toEqual({
       foods: 1,
@@ -239,11 +246,6 @@ describe('Catalog HTTP request efficiency', () => {
       'OPTIMIZED_CATALOG_INITIAL=' +
       JSON.stringify(requests),
     )
-  })
-
-  it('measures manual catalog refresh', async () => {
-    const { requests, user } = await openCatalog()
-
     await user.click(
       screen.getByRole('button', {
         name: 'تازه‌سازی کاتالوگ',
@@ -509,17 +511,7 @@ describe('Catalog mutation safety', () => {
     try {
       await openSideForm(user)
 
-      await user.type(
-        screen.getByLabelText('نام', { exact: true }),
-        'گزینه جدید',
-      )
-
-      await user.type(
-        screen.getByLabelText('قیمت (تومان)', {
-          exact: true,
-        }),
-        '25000',
-      )
+      await fillSideForm(user, 'گزینه جدید')
 
       const button = screen.getByRole('button', {
         name: 'افزودن گزینه',
@@ -635,17 +627,7 @@ describe('Catalog mutation safety', () => {
 
     await openSideForm(user)
 
-    await user.type(
-      screen.getByLabelText('نام', { exact: true }),
-      'گزینه ثبت شده',
-    )
-
-    await user.type(
-      screen.getByLabelText('قیمت (تومان)', {
-        exact: true,
-      }),
-      '25000',
-    )
+    await fillSideForm(user, 'گزینه ثبت شده')
 
     await user.click(
       screen.getByRole('button', {
@@ -749,17 +731,7 @@ describe('Catalog mutation safety', () => {
     try {
       await openSideForm(user)
 
-      await user.type(
-        screen.getByLabelText('نام', { exact: true }),
-        'گزینه همزمان',
-      )
-
-      await user.type(
-        screen.getByLabelText('قیمت (تومان)', {
-          exact: true,
-        }),
-        '25000',
-      )
+      await fillSideForm(user, 'گزینه همزمان')
 
       const createForm = screen.getByRole('button', {
         name: 'افزودن گزینه',

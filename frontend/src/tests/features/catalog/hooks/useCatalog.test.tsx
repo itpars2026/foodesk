@@ -97,10 +97,10 @@ async function waitForCatalog() {
 }
 
 describe('Shared catalog hook', () => {
-  it('loads all four catalog resources', async () => {
+  it('loads all four catalog resources into the shared cache', async () => {
     const requests = mockCatalog()
 
-    renderWithQueryClient(<CatalogProbe />)
+    const view = renderWithQueryClient(<CatalogProbe />)
 
     await waitForCatalog()
 
@@ -121,16 +121,6 @@ describe('Shared catalog hook', () => {
       drinks: 1,
       categories: 1,
     })
-  })
-
-  it('stores all catalog resources in the shared cache', async () => {
-    mockCatalog()
-
-    const view = renderWithQueryClient(
-      <CatalogProbe />,
-    )
-
-    await waitForCatalog()
 
     const keys = [
       queryKeys.catalog.foods,
