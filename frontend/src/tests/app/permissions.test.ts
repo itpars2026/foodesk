@@ -1,3 +1,5 @@
+// @vitest-environment node
+
 import { describe, expect, it } from 'vitest'
 import type { User } from '@/api/types'
 import { canAccessCatalog, canModifyOwnReservations, canSeeReport, isManager } from '@/app/permissions'
