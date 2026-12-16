@@ -24,37 +24,31 @@ describe('Debounced search value', () => {
     vi.useRealTimers()
   })
 
-  it('returns the initial value immediately', () => {
-    const { result } = renderHook(
-      () => useDebouncedValue('001234', 250),
-    )
-
-    expect(result.current).toBe('001234')
-  })
-
-  it('waits for the configured debounce interval', () => {
+  it('returns the initial value immediately and waits for the configured interval', () => {
     const { result, rerender } = renderHook(
       ({ value }) => useDebouncedValue(value, 250),
       {
         initialProps: {
-          value: '',
+          value: '001234',
         },
       },
     )
 
-    rerender({ value: '001234' })
+    expect(result.current).toBe('001234')
+
+    rerender({ value: '001235' })
 
     act(() => {
       vi.advanceTimersByTime(249)
     })
 
-    expect(result.current).toBe('')
+    expect(result.current).toBe('001234')
 
     act(() => {
       vi.advanceTimersByTime(1)
     })
 
-    expect(result.current).toBe('001234')
+    expect(result.current).toBe('001235')
   })
 
   it('publishes only the final value after rapid typing', () => {

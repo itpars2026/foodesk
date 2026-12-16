@@ -22,7 +22,7 @@ describe('Shared deferred promise', () => {
     console.info('TEST_DEFERRED_PENDING_CONTROL=SUCCESS')
   })
 
-  it('preserves the exact typed resolution value', async () => {
+  it('preserves the first typed resolution value', async () => {
     const operation = deferred<{
       id: number
       active: boolean
@@ -34,12 +34,15 @@ describe('Shared deferred promise', () => {
     }
 
     operation.resolve(value)
+    operation.resolve({ id: 43, active: false })
+    operation.reject(new Error('Late rejection'))
 
     await expect(
       operation.promise,
     ).resolves.toBe(value)
 
     console.info('TEST_DEFERRED_TYPED_VALUE=SUCCESS')
+    console.info('TEST_DEFERRED_SETTLEMENT_STABILITY=SUCCESS')
   })
 
   it('preserves the original rejection reason', async () => {
@@ -96,19 +99,5 @@ describe('Shared deferred promise', () => {
     expect(secondCompleted).toHaveBeenCalledExactlyOnceWith(2)
 
     console.info('TEST_DEFERRED_INSTANCE_ISOLATION=SUCCESS')
-  })
-
-  it('preserves the first settled value', async () => {
-    const operation = deferred<number>()
-
-    operation.resolve(10)
-    operation.resolve(20)
-    operation.reject(new Error('Late rejection'))
-
-    await expect(
-      operation.promise,
-    ).resolves.toBe(10)
-
-    console.info('TEST_DEFERRED_SETTLEMENT_STABILITY=SUCCESS')
   })
 })
