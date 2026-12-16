@@ -3,7 +3,7 @@ from django.test import TestCase
 from copy import deepcopy
 
 from food.serializers.reservations import ReservationBatchInputSerializer
-from food.tests import test_batch_input_performance as fixtures
+from food.tests.reservations import test_batch_input_performance as fixtures
 
 
 def error_codes(value):

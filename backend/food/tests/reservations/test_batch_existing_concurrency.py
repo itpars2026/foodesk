@@ -19,7 +19,7 @@ from food.models import (
     ReservationSideItem,
 )
 from food.services import create_reservations
-from food.tests import test_batch_pricing_performance as fixtures
+from food.tests.reservations import test_batch_pricing_performance as fixtures
 
 
 class BatchExistingConcurrencyTests(TransactionTestCase):

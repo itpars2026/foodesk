@@ -65,7 +65,7 @@ unfixable = []
 # Preserve the public system notification keyword arguments.
 "core/notifications/system.py" = ["PLR0913"]
 "food/excel/exports/daily.py" = ["RUF001"]
-"food/tests/test_management_reports.py" = ["RUF001"]
+"food/tests/reports/test_management_reports.py" = ["RUF001"]
 "**/tests/**/*.py" = ["S101", "S106"]
 "**/tests.py" = ["S106"]
 "**/__init__.py" = ["F401"]
