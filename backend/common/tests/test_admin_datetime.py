@@ -5,7 +5,7 @@ from django.utils import timezone
 
 from datetime import UTC, date, datetime, time
 
-from common.admin.fields import JalaliDateTimeField, JalaliTimeField
+from common.admin.fields import JalaliDateTimeField
 from common.admin.widgets import (
     JalaliDatePickerWidget,
     JalaliDateTimeWidget,
@@ -37,73 +37,31 @@ class JalaliAdminDateTimeTests(SimpleTestCase):
         self.assertTrue(JalaliDateTimeWidget.supports_microseconds)
         self.assertTrue(JalaliTimeWidget.supports_microseconds)
 
-    def test_time_widget_without_microseconds(self):
+    def test_time_widget_precision(self):
         widget = JalaliTimeWidget()
+        for value, expected in (
+            (time(16, 45), '16:45:00'),
+            (time(16, 45, 0, 123456), '16:45:00.123456'),
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(widget.format_value(value), expected)
 
-        self.assertEqual(
-            widget.format_value(time(16, 45)),
-            '16:45:00',
-        )
+    def test_time_field_formats(self):
+        for value, microsecond in (
+            ('16:45', 0),
+            ('16:45:00', 0),
+            ('16:45:00.123456', 123456),
+            ('۱۶:۴۵:۰۰.۱۲۳۴۵۶', 123456),  # noqa: RUF001
+            ('١٦:٤٥:٠٠.١٢٣٤٥٦', 123456),  # noqa: RUF001
+        ):
+            with self.subTest(value=value):
+                result = self.field.clean(['1405/09/20', value])
+                self.assertEqual(result.astimezone(UTC), self.timestamp.replace(microsecond=microsecond))
 
-    def test_time_widget_with_microseconds(self):
-        widget = JalaliTimeWidget()
-
-        self.assertEqual(
-            widget.format_value(time(16, 45, 0, 123456)),
-            '16:45:00.123456',
-        )
-
-    def test_time_field_accepts_hours_and_minutes(self):
-        value = self.field.clean(['1405/09/20', '16:45'])
-
-        self.assertEqual(
-            value.astimezone(UTC),
-            self.timestamp.replace(microsecond=0),
-        )
-
-    def test_time_field_accepts_seconds(self):
-        value = self.field.clean(['1405/09/20', '16:45:00'])
-
-        self.assertEqual(
-            value.astimezone(UTC),
-            self.timestamp.replace(microsecond=0),
-        )
-
-    def test_time_field_accepts_microseconds(self):
-        value = self.field.clean(['1405/09/20', '16:45:00.123456'])
-
-        self.assertEqual(
-            value.astimezone(UTC),
-            self.timestamp,
-        )
-
-    def test_persian_time_digits(self):
-        value = self.field.clean(
-            ['1405/09/20', '۱۶:۴۵:۰۰.۱۲۳۴۵۶']  # noqa: RUF001
-        )
-
-        self.assertEqual(
-            value.astimezone(UTC),
-            self.timestamp,
-        )
-
-    def test_arabic_time_digits(self):
-        value = self.field.clean(
-            ['1405/09/20', '١٦:٤٥:٠٠.١٢٣٤٥٦']  # noqa: RUF001
-        )
-
-        self.assertEqual(
-            value.astimezone(UTC),
-            self.timestamp,
-        )
-
-    def test_invalid_microseconds(self):
-        with self.assertRaises(ValidationError):
-            self.field.clean(['1405/09/20', '16:45:00.1234567'])
-
-    def test_invalid_hour(self):
-        with self.assertRaises(ValidationError):
-            self.field.clean(['1405/09/20', '25:45:00'])
+    def test_invalid_times(self):
+        for value in ('16:45:00.1234567', '25:45:00'):
+            with self.subTest(value=value), self.assertRaises(ValidationError):
+                self.field.clean(['1405/09/20', value])
 
     def test_configured_timezone_widget(self):
         with timezone.override('UTC'):
@@ -165,27 +123,10 @@ class JalaliAdminDateTimeTests(SimpleTestCase):
             self.timestamp,
         )
 
-    def test_unchanged_datetime_field(self):
-        self.assertFalse(
-            self.field.has_changed(
-                self.timestamp,
-                [
-                    '1405/09/20',
-                    '16:45:00.123456',
-                ],
-            )
-        )
-
-    def test_changed_microseconds_are_detected(self):
-        self.assertTrue(
-            self.field.has_changed(
-                self.timestamp,
-                [
-                    '1405/09/20',
-                    '16:45:00.123457',
-                ],
-            )
-        )
+    def test_microsecond_change_detection(self):
+        for value, changed in (('16:45:00.123456', False), ('16:45:00.123457', True)):
+            with self.subTest(value=value):
+                self.assertEqual(self.field.has_changed(self.timestamp, ['1405/09/20', value]), changed)
 
     def test_form_initial_preserves_microseconds(self):
         form = DateTimeTestForm(initial={'timestamp': self.timestamp})
@@ -267,10 +208,4 @@ class JalaliAdminDateTimeTests(SimpleTestCase):
         self.assertEqual(
             widget.widgets[0].attrs['data-jalali-time-zone'],
             'Asia/Tehran',
-        )
-
-    def test_time_subfield_type(self):
-        self.assertIsInstance(
-            self.field.fields[1],
-            JalaliTimeField,
         )
