@@ -67,9 +67,20 @@ class HolidayManagementAPITests(TestCase):
 
         prepare_monthly_prices(cls.menu)
 
-    def test_holiday_list_pagination_and_descending_order(self):
+    def authenticated_client(self, user):
         client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client.force_authenticate(user=user)
+        return client
+
+    def create_employee_reservations(self):
+        return ReservationService.create(
+            self.employee,
+            [{'menu': self.menu, 'building': self.building}],
+            cutoff_hour=10,
+        )
+
+    def test_holiday_list_pagination_and_descending_order(self):
+        client = self.authenticated_client(self.hr)
 
         records = [
             Holiday.objects.create(
@@ -121,8 +132,7 @@ class HolidayManagementAPITests(TestCase):
         from datetime import UTC, datetime
         from unittest.mock import patch
 
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         url = '/api/v1/menus/holidays'
         day = date(2099, 2, 10)
@@ -169,8 +179,7 @@ class HolidayManagementAPITests(TestCase):
                 )
 
     def test_holiday_list_rejects_invalid_status(self):
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         response = client.get(
             '/api/v1/menus/holidays',
@@ -181,8 +190,7 @@ class HolidayManagementAPITests(TestCase):
         self.assertIn('status', response.data)
 
     def test_empty_holiday_list_is_paginated(self):
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         response = client.get('/api/v1/menus/holidays')
 
@@ -195,8 +203,7 @@ class HolidayManagementAPITests(TestCase):
     def test_future_holiday_dates_are_rejected_by_api(self):
         from unittest.mock import patch
 
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         with patch(
             'django.utils.timezone.localdate',
@@ -324,16 +331,7 @@ class HolidayManagementAPITests(TestCase):
 
         from food.services import restore_reservations_for_cancelled_holiday
 
-        reservation = ReservationService.create(
-            self.employee,
-            [
-                {
-                    'menu': self.menu,
-                    'building': self.building,
-                },
-            ],
-            cutoff_hour=10,
-        )[0]
+        reservation = self.create_employee_reservations()[0]
 
         original_total = reservation.total_price
 
@@ -450,8 +448,7 @@ class HolidayManagementAPITests(TestCase):
         self.assertIn('date', form.errors)
 
     def test_api_records_authenticated_holiday_creator(self):
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         response = client.post(
             '/api/v1/menus/holidays',
@@ -552,8 +549,7 @@ class HolidayManagementAPITests(TestCase):
         self.assertIsNone(legacy.created_by_id)
 
     def test_holiday_api_returns_creator_for_new_and_legacy_records(self):
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         response = client.post(
             '/api/v1/menus/holidays',
@@ -641,11 +637,7 @@ class HolidayManagementAPITests(TestCase):
         from datetime import date
         from unittest.mock import patch
 
-        reservation = ReservationService.create(
-            self.employee,
-            [{'menu': self.menu, 'building': self.building}],
-            cutoff_hour=10,
-        )[0]
+        reservation = self.create_employee_reservations()[0]
 
         original_total = reservation.total_price
 
@@ -663,8 +655,7 @@ class HolidayManagementAPITests(TestCase):
         self.assertEqual(reservation.status, Reservation.Status.CANCELLED)
         self.assertEqual(reservation.items.count(), 2)
 
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         with patch(
             'django.utils.timezone.localdate',
@@ -698,11 +689,7 @@ class HolidayManagementAPITests(TestCase):
         from datetime import UTC, datetime
         from unittest.mock import patch
 
-        reservation = ReservationService.create(
-            self.employee,
-            [{'menu': self.menu, 'building': self.building}],
-            cutoff_hour=10,
-        )[0]
+        reservation = self.create_employee_reservations()[0]
 
         holiday = Holiday.objects.create(
             date=self.day,
@@ -710,8 +697,7 @@ class HolidayManagementAPITests(TestCase):
             created_by=self.hr,
         )
 
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         with patch(
             'food.services.deadlines._local_now',
@@ -740,11 +726,7 @@ class HolidayManagementAPITests(TestCase):
 
         from core.notifications import publish_system_notification
 
-        reservation = ReservationService.create(
-            self.employee,
-            [{'menu': self.menu, 'building': self.building}],
-            cutoff_hour=10,
-        )[0]
+        reservation = self.create_employee_reservations()[0]
 
         holiday = Holiday.objects.create(
             date=self.day,
@@ -759,8 +741,7 @@ class HolidayManagementAPITests(TestCase):
             send_to_all=True,
         )
 
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         with (
             patch(
@@ -810,8 +791,7 @@ class HolidayManagementAPITests(TestCase):
             created_by=self.hr,
         )
 
-        client = APIClient()
-        client.force_authenticate(user=self.employee)
+        client = self.authenticated_client(self.employee)
 
         response = client.post(
             f'/api/v1/menus/holidays/{holiday.pk}/cancel',
@@ -855,8 +835,7 @@ class HolidayManagementAPITests(TestCase):
         self.assertTrue(holiday.is_active)
 
     def test_employee_cannot_manage_holidays(self):
-        client = APIClient()
-        client.force_authenticate(user=self.employee)
+        client = self.authenticated_client(self.employee)
 
         self.assertEqual(
             client.get('/api/v1/menus/holidays').status_code,
@@ -885,14 +864,9 @@ class HolidayManagementAPITests(TestCase):
         self.assertFalse(Holiday.objects.exists())
 
     def test_preview_counts_active_reservations_and_cost(self):
-        ReservationService.create(
-            self.employee,
-            [{'menu': self.menu, 'building': self.building}],
-            cutoff_hour=10,
-        )
+        self.create_employee_reservations()
 
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         response = client.get(
             '/api/v1/menus/holidays/preview',
@@ -908,14 +882,9 @@ class HolidayManagementAPITests(TestCase):
         self.assertFalse(response.data['is_holiday'])
 
     def test_manager_creates_holiday_cancels_reservation_and_notifies(self):
-        reservation = ReservationService.create(
-            self.employee,
-            [{'menu': self.menu, 'building': self.building}],
-            cutoff_hour=10,
-        )[0]
+        reservation = self.create_employee_reservations()[0]
 
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         with self.captureOnCommitCallbacks(execute=True):
             response = client.post(
@@ -950,8 +919,7 @@ class HolidayManagementAPITests(TestCase):
 
         from unittest.mock import patch
 
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         with (
             patch(
@@ -984,8 +952,7 @@ class HolidayManagementAPITests(TestCase):
         database_error = IntegrityError('duplicate key')
         database_error.__cause__ = driver_error
 
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         with patch(
             'food.views.holidays.Holiday.objects.create',
@@ -1039,8 +1006,7 @@ class HolidayManagementAPITests(TestCase):
             22_000_000,
         )
 
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         holiday_started = perf_counter()
         with self.captureOnCommitCallbacks(execute=True):
@@ -1117,8 +1083,7 @@ class HolidayManagementAPITests(TestCase):
         from datetime import UTC, datetime
         from unittest.mock import patch
 
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         url = '/api/v1/menus/holidays'
 
@@ -1193,8 +1158,7 @@ class HolidayManagementAPITests(TestCase):
         self.assertTrue(rows[second_id]['is_active'])
 
     def test_duplicate_holiday_is_rejected(self):
-        client = APIClient()
-        client.force_authenticate(user=self.hr)
+        client = self.authenticated_client(self.hr)
 
         payload = {
             'date': self.day.isoformat(),

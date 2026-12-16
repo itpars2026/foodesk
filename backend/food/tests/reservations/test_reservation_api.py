@@ -36,16 +36,28 @@ class ReservationAPITests(TestCase):
             food=cls.food,
         )
 
-    def setUp(self):
-        self.user = create_employee(
+        cls.user = create_employee(
             national_id='0012345678',
             personnel_number='res-001',
-            building_number=self.building.number,
-            department_number=self.department.number,
+            building_number=cls.building.number,
+            department_number=cls.department.number,
         )
-        self.user.must_change_password = False
-        self.user.save(update_fields=['must_change_password'])
+        cls.user.must_change_password = False
+        cls.user.save(update_fields=['must_change_password'])
+
+    def setUp(self):
         self.client.force_login(self.user)
+
+    def create_default_reservation(self):
+        return self.client.post(
+            reverse('reservation-list'),
+            {
+                'reservations': [
+                    {'menu': self.menu.pk, 'building': self.building.pk},
+                ],
+            },
+            content_type='application/json',
+        )
 
     def test_two_categories_can_be_reserved_on_same_day(self):
         foreign = MenuCategory.objects.get(slug='foreign')
@@ -585,18 +597,7 @@ class ReservationAPITests(TestCase):
     def test_create_reservation_with_building(self):
         prepare_monthly_prices(self.menu)
 
-        response = self.client.post(
-            reverse('reservation-list'),
-            {
-                'reservations': [
-                    {
-                        'menu': self.menu.pk,
-                        'building': self.building.pk,
-                    }
-                ]
-            },
-            content_type='application/json',
-        )
+        response = self.create_default_reservation()
 
         self.assertEqual(response.status_code, 201, response.content)
 
@@ -793,18 +794,7 @@ class ReservationAPITests(TestCase):
         prepare_monthly_prices(self.menu)
 
         with patch('food.services.deadlines._local_now', return_value=cutoff):
-            response = self.client.post(
-                reverse('reservation-list'),
-                {
-                    'reservations': [
-                        {
-                            'menu': self.menu.pk,
-                            'building': self.building.pk,
-                        }
-                    ]
-                },
-                content_type='application/json',
-            )
+            response = self.create_default_reservation()
 
         self.assertEqual(response.status_code, 400, response.content)
         self.assertIn('menu', response.json())
@@ -876,18 +866,7 @@ class ReservationAPITests(TestCase):
         prepare_monthly_prices(self.menu)
 
         with patch('food.services.deadlines._local_now', return_value=current):
-            response = self.client.post(
-                reverse('reservation-list'),
-                {
-                    'reservations': [
-                        {
-                            'menu': self.menu.pk,
-                            'building': self.building.pk,
-                        }
-                    ],
-                },
-                content_type='application/json',
-            )
+            response = self.create_default_reservation()
 
         self.assertEqual(response.status_code, 400, response.content)
         self.assertIn('menu', response.json())
@@ -907,18 +886,7 @@ class ReservationAPITests(TestCase):
         prepare_monthly_prices(self.menu)
 
         with patch('food.services.deadlines._local_now', return_value=current):
-            response = self.client.post(
-                reverse('reservation-list'),
-                {
-                    'reservations': [
-                        {
-                            'menu': self.menu.pk,
-                            'building': self.building.pk,
-                        }
-                    ],
-                },
-                content_type='application/json',
-            )
+            response = self.create_default_reservation()
 
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(Reservation.objects.count(), 1)
@@ -946,18 +914,7 @@ class ReservationAPITests(TestCase):
         self.assertEqual(menu_data['food_price'], 1_100_000)
         self.assertEqual(menu_data['pricing_status'], 'ready')
 
-        created = self.client.post(
-            reverse('reservation-list'),
-            {
-                'reservations': [
-                    {
-                        'menu': self.menu.pk,
-                        'building': self.building.pk,
-                    }
-                ],
-            },
-            content_type='application/json',
-        )
+        created = self.create_default_reservation()
 
         self.assertEqual(created.status_code, 201, created.content)
         self.assertEqual(
@@ -991,18 +948,7 @@ class ReservationAPITests(TestCase):
 
         prepare_monthly_prices(self.menu)
 
-        created = self.client.post(
-            reverse('reservation-list'),
-            {
-                'reservations': [
-                    {
-                        'menu': self.menu.pk,
-                        'building': self.building.pk,
-                    }
-                ]
-            },
-            content_type='application/json',
-        )
+        created = self.create_default_reservation()
 
         self.assertEqual(created.status_code, 201, created.content)
         reservation_id = created.json()[0]['id']
@@ -1033,18 +979,7 @@ class ReservationAPITests(TestCase):
     def test_employee_cannot_read_another_employees_reservation(self):
         prepare_monthly_prices(self.menu)
 
-        created = self.client.post(
-            reverse('reservation-list'),
-            {
-                'reservations': [
-                    {
-                        'menu': self.menu.pk,
-                        'building': self.building.pk,
-                    }
-                ]
-            },
-            content_type='application/json',
-        )
+        created = self.create_default_reservation()
 
         self.assertEqual(created.status_code, 201, created.content)
         reservation_id = created.json()[0]['id']
@@ -1211,18 +1146,7 @@ class ReservationAPITests(TestCase):
     def test_cancelled_reservation_cannot_be_restored_after_cutoff(self):
         prepare_monthly_prices(self.menu)
 
-        created = self.client.post(
-            reverse('reservation-list'),
-            {
-                'reservations': [
-                    {
-                        'menu': self.menu.pk,
-                        'building': self.building.pk,
-                    }
-                ]
-            },
-            content_type='application/json',
-        )
+        created = self.create_default_reservation()
         self.assertEqual(created.status_code, 201, created.content)
         reservation_id = created.json()[0]['id']
 
@@ -1315,18 +1239,7 @@ class ReservationAPITests(TestCase):
 
         prepare_monthly_prices(self.menu)
 
-        created = self.client.post(
-            reverse('reservation-list'),
-            {
-                'reservations': [
-                    {
-                        'menu': self.menu.pk,
-                        'building': self.building.pk,
-                    }
-                ]
-            },
-            content_type='application/json',
-        )
+        created = self.create_default_reservation()
         self.assertEqual(created.status_code, 201, created.content)
 
         reservation_id = created.json()[0]['id']
@@ -1363,18 +1276,7 @@ class ReservationAPITests(TestCase):
     def test_building_number_change_does_not_rewrite_reservation_snapshot(self):
         prepare_monthly_prices(self.menu)
 
-        created = self.client.post(
-            reverse('reservation-list'),
-            {
-                'reservations': [
-                    {
-                        'menu': self.menu.pk,
-                        'building': self.building.pk,
-                    }
-                ]
-            },
-            content_type='application/json',
-        )
+        created = self.create_default_reservation()
         self.assertEqual(created.status_code, 201, created.content)
 
         reservation_id = created.json()[0]['id']
@@ -1416,18 +1318,7 @@ class ReservationAPITests(TestCase):
     def test_revision_rejects_inactive_building(self):
         prepare_monthly_prices(self.menu)
 
-        created = self.client.post(
-            reverse('reservation-list'),
-            {
-                'reservations': [
-                    {
-                        'menu': self.menu.pk,
-                        'building': self.building.pk,
-                    }
-                ]
-            },
-            content_type='application/json',
-        )
+        created = self.create_default_reservation()
         self.assertEqual(created.status_code, 201, created.content)
         reservation_id = created.json()[0]['id']
 
@@ -1456,18 +1347,7 @@ class ReservationAPITests(TestCase):
     def test_revision_preserves_existing_inactive_building(self):
         prepare_monthly_prices(self.menu)
 
-        created = self.client.post(
-            reverse('reservation-list'),
-            {
-                'reservations': [
-                    {
-                        'menu': self.menu.pk,
-                        'building': self.building.pk,
-                    }
-                ]
-            },
-            content_type='application/json',
-        )
+        created = self.create_default_reservation()
         self.assertEqual(created.status_code, 201, created.content)
         reservation_id = created.json()[0]['id']
 

@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 
 from core.models import CustomUser, Profile
 from core.roles import EMPLOYEE_ROLE, VIEWER_ROLE
-from core.tests.test_employee_api import create_hr_food_user
+from core.tests.employees.test_employee_api import create_hr_food_user
 
 
 class EmployeeSearchTests(TestCase):

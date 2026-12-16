@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from core.models import CustomUser
 from core.roles import EMPLOYEE_ROLE, HR_FOOD_ROLE, VIEWER_ROLE
-from core.tests.test_employee_api import create_hr_food_user
+from core.tests.employees.test_employee_api import create_hr_food_user
 
 
 class EmployeeGroupManagementTests(TestCase):

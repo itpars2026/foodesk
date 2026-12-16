@@ -14,7 +14,7 @@ from food.models import (
     ReservationSideItem,
 )
 from food.services import create_reservations, revise_reservation
-from food.tests import test_batch_pricing_performance as pricing_tests
+from food.tests.reservations import test_batch_pricing_performance as pricing_tests
 
 
 class BatchExistingPerformanceTests(TestCase):

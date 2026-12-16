@@ -6,7 +6,7 @@ from django.urls import reverse
 
 from core.models import CustomUser
 from core.roles import EMPLOYEE_ROLE, VIEWER_ROLE
-from core.tests.test_employee_api import create_hr_food_user
+from core.tests.employees.test_employee_api import create_hr_food_user
 
 
 class EmployeeEditingTests(TestCase):

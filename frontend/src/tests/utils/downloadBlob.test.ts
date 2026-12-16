@@ -55,9 +55,7 @@ describe('Shared blob download utility', () => {
 
     expect(click).toHaveBeenCalledTimes(1)
     expect(createObjectURL).toHaveBeenCalledWith(blob)
-    expect(revokeObjectURL).toHaveBeenCalledWith(
-      'blob:download',
-    )
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:download')
 
     expect(
       document.querySelector('a[download="report.xlsx"]'),
@@ -67,16 +65,9 @@ describe('Shared blob download utility', () => {
   })
 
   it('preserves delayed URL revocation', () => {
-    vi.spyOn(
-      HTMLAnchorElement.prototype,
-      'click',
-    ).mockImplementation(() => {})
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 
-    downloadBlob(
-      new Blob(['history']),
-      'history.xlsx',
-      1000,
-    )
+    downloadBlob(new Blob(['history']), 'history.xlsx', 1000)
 
     expect(revokeObjectURL).not.toHaveBeenCalled()
 

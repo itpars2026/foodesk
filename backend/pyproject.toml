@@ -20,6 +20,7 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "coverage>=7.18.0",
     "ruff>=0.14,<1",
 ]
 
@@ -64,7 +65,7 @@ unfixable = []
 # Preserve the public system notification keyword arguments.
 "core/notifications/system.py" = ["PLR0913"]
 "food/excel/exports/daily.py" = ["RUF001"]
-"food/tests/test_management_reports.py" = ["RUF001"]
+"food/tests/reports/test_management_reports.py" = ["RUF001"]
 "**/tests/**/*.py" = ["S101", "S106"]
 "**/tests.py" = ["S106"]
 "**/__init__.py" = ["F401"]
@@ -106,3 +107,18 @@ line-ending = "auto"
 docstring-code-format = true
 docstring-code-line-length = "dynamic"
 
+[tool.coverage.run]
+branch = true
+source = ["common", "core", "food", "config", "apis"]
+omit = [
+    "*/migrations/*",
+    "*/tests/*",
+    "*/test_*.py",
+    "*/tests.py",
+    "*/conftest.py",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+precision = 2

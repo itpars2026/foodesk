@@ -123,19 +123,13 @@ class JalaliAdminReadonlyTests(SimpleTestCase):
             model_admin.readonly_fields,
         )
 
-    def test_reservation_permissions_are_preserved(self):
-        model_admin = admin.site.get_model_admin(Reservation)
-
-        self.assertFalse(model_admin.has_change_permission(None))
-        self.assertFalse(model_admin.has_add_permission(None))
-        self.assertFalse(model_admin.has_delete_permission(None))
-
-    def test_recipient_permissions_are_preserved(self):
-        model_admin = admin.site.get_model_admin(NotificationRecipient)
-
-        self.assertFalse(model_admin.has_change_permission(None))
-        self.assertFalse(model_admin.has_add_permission(None))
-        self.assertFalse(model_admin.has_delete_permission(None))
+    def test_readonly_permissions_are_preserved(self):
+        for model in (Reservation, NotificationRecipient):
+            with self.subTest(model=model.__name__):
+                model_admin = admin.site.get_model_admin(model)
+                self.assertFalse(model_admin.has_change_permission(None))
+                self.assertFalse(model_admin.has_add_permission(None))
+                self.assertFalse(model_admin.has_delete_permission(None))
 
     def test_custom_template_has_priority(self):
         template = get_template('unfold/helpers/field_readonly_value.html')

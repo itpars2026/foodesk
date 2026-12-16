@@ -14,39 +14,22 @@ from common.jalali import (
 
 class JalaliMonthTests(SimpleTestCase):
     def test_next_month(self):
-        self.assertEqual(next_jalali_month(1405, 9), (1405, 10))
-
-    def test_year_transition(self):
-        self.assertEqual(next_jalali_month(1405, 12), (1406, 1))
-
-    def test_invalid_year(self):
-        with self.assertRaises(ValueError):
-            next_jalali_month(0, 1)
-
-    def test_invalid_month(self):
-        for month in (0, 13):
-            with self.subTest(month=month), self.assertRaises(ValueError):
-                next_jalali_month(1405, month)
-
-    def test_first_six_months_have_31_days(self):
-        for month in range(1, 7):
+        for month, expected in ((9, (1405, 10)), (12, (1406, 1))):
             with self.subTest(month=month):
-                start, end = jalali_month_range(1405, month)
-                self.assertEqual((end - start).days, 31)
+                self.assertEqual(next_jalali_month(1405, month), expected)
 
-    def test_months_seven_to_eleven_have_30_days(self):
-        for month in range(7, 12):
-            with self.subTest(month=month):
-                start, end = jalali_month_range(1405, month)
-                self.assertEqual((end - start).days, 30)
+    def test_invalid_year_or_month(self):
+        for year, month in ((0, 1), (1405, 0), (1405, 13)):
+            with self.subTest(year=year, month=month), self.assertRaises(ValueError):
+                next_jalali_month(year, month)
 
-    def test_leap_esfand(self):
-        start, end = jalali_month_range(1403, 12)
-        self.assertEqual((end - start).days, 30)
-
-    def test_non_leap_esfand(self):
-        start, end = jalali_month_range(1404, 12)
-        self.assertEqual((end - start).days, 29)
+    def test_month_lengths(self):
+        cases = [(1405, month, 31 if month <= 6 else 30) for month in range(1, 12)]
+        cases.extend(((1403, 12, 30), (1404, 12, 29)))
+        for year, month, expected in cases:
+            with self.subTest(year=year, month=month):
+                start, end = jalali_month_range(year, month)
+                self.assertEqual((end - start).days, expected)
 
     def test_inclusive_and_exclusive_bounds(self):
         start, end = jalali_month_range(1405, 9)

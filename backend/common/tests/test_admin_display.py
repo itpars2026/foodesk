@@ -47,62 +47,26 @@ class JalaliAdminDisplayTests(SimpleTestCase):
             '1405/09/20 13:15:00',
         )
 
-    def test_date_column(self):
-        column = jalali_column(Menu, 'date')
-        obj = SimpleNamespace(date=date(2026, 12, 11))
+    def test_column_values(self):
+        for model, field, obj, expected in (
+            (Menu, 'date', SimpleNamespace(date=date(2026, 12, 11)), '1405/09/20'),
+            (
+                Food,
+                'datetime_modified',
+                SimpleNamespace(datetime_modified=datetime(2026, 12, 11, 13, 15, tzinfo=UTC)),
+                '1405/09/20 16:45:00',
+            ),
+            (Reservation, 'menu__date', SimpleNamespace(menu=SimpleNamespace(date=date(2026, 12, 11))), '1405/09/20'),
+            (Notification, 'expires_at', SimpleNamespace(expires_at=None), None),
+            (Reservation, 'menu__date', SimpleNamespace(menu=None), None),
+        ):
+            with self.subTest(model=model.__name__, field=field, obj=obj):
+                self.assertEqual(jalali_column(model, field)(None, obj), expected)
 
-        self.assertEqual(
-            column(None, obj),
-            '1405/09/20',
-        )
-
-    def test_datetime_column(self):
-        column = jalali_column(Food, 'datetime_modified')
-
-        obj = SimpleNamespace(datetime_modified=datetime(2026, 12, 11, 13, 15, tzinfo=UTC))
-
-        self.assertEqual(
-            column(None, obj),
-            '1405/09/20 16:45:00',
-        )
-
-    def test_null_datetime(self):
-        column = jalali_column(Notification, 'expires_at')
-        obj = SimpleNamespace(expires_at=None)
-
-        self.assertIsNone(column(None, obj))
-
-    def test_related_date_column(self):
-        column = jalali_column(Reservation, 'menu__date')
-
-        obj = SimpleNamespace(menu=SimpleNamespace(date=date(2026, 12, 11)))
-
-        self.assertEqual(
-            column(None, obj),
-            '1405/09/20',
-        )
-
-    def test_null_related_object(self):
-        column = jalali_column(Reservation, 'menu__date')
-        obj = SimpleNamespace(menu=None)
-
-        self.assertIsNone(column(None, obj))
-
-    def test_direct_column_preserves_ordering(self):
-        column = jalali_column(Menu, 'date')
-
-        self.assertEqual(
-            column.admin_order_field,
-            'date',
-        )
-
-    def test_related_column_preserves_ordering(self):
-        column = jalali_column(Reservation, 'menu__date')
-
-        self.assertEqual(
-            column.admin_order_field,
-            'menu__date',
-        )
+    def test_column_ordering(self):
+        for model, field in ((Menu, 'date'), (Reservation, 'menu__date')):
+            with self.subTest(field=field):
+                self.assertEqual(jalali_column(model, field).admin_order_field, field)
 
     def test_custom_description(self):
         column = jalali_column(

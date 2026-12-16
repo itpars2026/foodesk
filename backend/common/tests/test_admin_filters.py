@@ -56,90 +56,26 @@ class JalaliAdminFilterTests(SimpleTestCase):
                 field_path,
             )
 
-    def test_all_dates(self):
-        spec = self.make_filter()
-        self.assertEqual(
-            dict(spec.links)['همه تاریخ‌ها'],  # noqa: RUF001
-            {},
-        )
+    def test_standard_date_ranges(self):
+        links = dict(self.make_filter().links)
+        self.assertEqual(links['همه تاریخ‌ها'], {})  # noqa: RUF001
+        for label, start, end in (
+            ('امروز', date(2026, 12, 11), date(2026, 12, 12)),
+            ('۷ روز گذشته', date(2026, 12, 4), date(2026, 12, 12)),  # noqa: RUF001
+            ('این ماه', date(2026, 11, 22), date(2026, 12, 22)),
+            ('امسال', date(2026, 3, 21), date(2027, 3, 21)),
+        ):
+            with self.subTest(label=label):
+                self.assertEqual(links[label], {'date__gte': start, 'date__lt': end})
 
-    def test_today(self):
-        spec = self.make_filter()
-        self.assertEqual(
-            dict(spec.links)['امروز'],
-            {
-                'date__gte': date(2026, 12, 11),
-                'date__lt': date(2026, 12, 12),
-            },
-        )
-
-    def test_past_seven_days_preserves_django_semantics(self):
-        spec = self.make_filter()
-        self.assertEqual(
-            dict(spec.links)['۷ روز گذشته'],  # noqa: RUF001
-            {
-                'date__gte': date(2026, 12, 4),
-                'date__lt': date(2026, 12, 12),
-            },
-        )
-
-    def test_jalali_month(self):
-        spec = self.make_filter()
-        self.assertEqual(
-            dict(spec.links)['این ماه'],
-            {
-                'date__gte': date(2026, 11, 22),
-                'date__lt': date(2026, 12, 22),
-            },
-        )
-
-    def test_jalali_year(self):
-        spec = self.make_filter()
-        self.assertEqual(
-            dict(spec.links)['امسال'],
-            {
-                'date__gte': date(2026, 3, 21),
-                'date__lt': date(2027, 3, 21),
-            },
-        )
-
-    def test_first_day_of_farvardin(self):
-        spec = self.make_filter(
-            now=datetime(
-                2026,
-                3,
-                21,
-                12,
-                0,
-                tzinfo=UTC,
-            ),
-        )
-        self.assertEqual(
-            dict(spec.links)['این ماه'],
-            {
-                'date__gte': date(2026, 3, 21),
-                'date__lt': date(2026, 4, 21),
-            },
-        )
-
-    def test_leap_year_esfand(self):
-        spec = self.make_filter(
-            now=datetime(
-                2025,
-                3,
-                20,
-                12,
-                0,
-                tzinfo=UTC,
-            ),
-        )
-        self.assertEqual(
-            dict(spec.links)['این ماه'],
-            {
-                'date__gte': date(2025, 2, 19),
-                'date__lt': date(2025, 3, 21),
-            },
-        )
+    def test_month_boundary_dates(self):
+        for now, start, end in (
+            (datetime(2026, 3, 21, 12, tzinfo=UTC), date(2026, 3, 21), date(2026, 4, 21)),
+            (datetime(2025, 3, 20, 12, tzinfo=UTC), date(2025, 2, 19), date(2025, 3, 21)),
+        ):
+            with self.subTest(now=now):
+                spec = self.make_filter(now=now)
+                self.assertEqual(dict(spec.links)['این ماه'], {'date__gte': start, 'date__lt': end})
 
     def test_related_date_filter(self):
         spec = self.make_filter(
@@ -243,31 +179,10 @@ class JalaliAdminFilterTests(SimpleTestCase):
             date(2026, 12, 11),
         )
 
-    def test_menu_admin_registration(self):
-        model_admin = admin.site.get_model_admin(Menu)
-
-        self.assertIn(
-            ('date', JalaliDateListFilter),
-            model_admin.list_filter,
-        )
-
-    def test_reservation_admin_registration(self):
-        model_admin = admin.site.get_model_admin(Reservation)
-
-        self.assertIn(
-            ('menu__date', JalaliDateListFilter),
-            model_admin.list_filter,
-        )
-
-    def test_recipient_admin_registration(self):
-        model_admin = admin.site.get_model_admin(
-            NotificationRecipient,
-        )
-
-        self.assertIn(
-            ('read_at', JalaliDateListFilter),
-            model_admin.list_filter,
-        )
+    def test_admin_registration(self):
+        for model, field in ((Menu, 'date'), (Reservation, 'menu__date'), (NotificationRecipient, 'read_at')):
+            with self.subTest(model=model.__name__, field=field):
+                self.assertIn((field, JalaliDateListFilter), admin.site.get_model_admin(model).list_filter)
 
     def test_expected_parameters(self):
         spec = self.make_filter(

@@ -17,38 +17,18 @@ from food.models import Food, Holiday, Menu, Reservation
 @override_settings(TIME_ZONE='Asia/Tehran', USE_TZ=True)
 class JalaliAdminHistoryTests(SimpleTestCase):
     def test_history_timestamp(self):
-        value = datetime(2026, 12, 11, 13, 15, tzinfo=UTC)
-
-        self.assertEqual(
-            jalali_datetime(value),
-            '1405/09/20 16:45:00',
-        )
-
-    def test_history_midnight_boundary(self):
-        value = datetime(2026, 12, 10, 21, 0, tzinfo=UTC)
-
-        self.assertEqual(
-            jalali_datetime(value),
-            '1405/09/20 00:30:00',
-        )
-
-    def test_history_uses_default_timezone(self):
-        value = datetime(2026, 12, 11, 13, 15, tzinfo=UTC)
-
-        with timezone.override('UTC'):
-            self.assertEqual(
-                jalali_datetime(value),
-                '1405/09/20 16:45:00',
-            )
-
-    @override_settings(TIME_ZONE='UTC')
-    def test_history_timezone_not_hardcoded(self):
-        value = datetime(2026, 12, 11, 13, 15, tzinfo=UTC)
-
-        self.assertEqual(
-            jalali_datetime(value),
-            '1405/09/20 13:15:00',
-        )
+        for zone, active, value, expected in (
+            ('Asia/Tehran', 'Asia/Tehran', datetime(2026, 12, 11, 13, 15, tzinfo=UTC), '1405/09/20 16:45:00'),
+            ('Asia/Tehran', 'Asia/Tehran', datetime(2026, 12, 10, 21, 0, tzinfo=UTC), '1405/09/20 00:30:00'),
+            ('Asia/Tehran', 'UTC', datetime(2026, 12, 11, 13, 15, tzinfo=UTC), '1405/09/20 16:45:00'),
+            ('UTC', 'UTC', datetime(2026, 12, 11, 13, 15, tzinfo=UTC), '1405/09/20 13:15:00'),
+        ):
+            with (
+                self.subTest(zone=zone, active=active, value=value),
+                self.settings(TIME_ZONE=zone),
+                timezone.override(active),
+            ):
+                self.assertEqual(jalali_datetime(value), expected)
 
     def test_null_timestamp(self):
         self.assertEqual(jalali_datetime(None), '')
@@ -85,40 +65,16 @@ class JalaliAdminHistoryTests(SimpleTestCase):
             '1405/09/20 16:45:00',
         )
 
-    def test_global_history_template_is_discoverable(self):
+    def test_global_history_template(self):
         template = get_template('admin/object_history.html')
         path = Path(template.origin.name)
-
         self.assertIn('common/templates/admin', path.as_posix())
-
-    def test_global_history_template_uses_jalali_filter(self):
-        template = get_template('admin/object_history.html')
-        source = Path(template.origin.name).read_text()
-
+        source = path.read_text()
         self.assertIn('{% load i18n admin_urls jalali_admin %}', source)
         self.assertIn('{{ action.action_time|jalali_datetime }}', source)
         self.assertNotIn('action.action_time|date:', source)
 
-    def test_food_admins_use_global_history_template(self):
-        for model in (Food, Menu, Reservation, Holiday):
+    def test_registered_admins_use_global_history_template(self):
+        for model in (Food, Menu, Reservation, Holiday, Notification, NotificationRecipient, get_user_model()):
             with self.subTest(model=model.__name__):
-                model_admin = admin.site.get_model_admin(model)
-                self.assertIsNone(model_admin.object_history_template)
-
-    def test_notification_admins_use_global_history_template(self):
-        for model in (Notification, NotificationRecipient):
-            with self.subTest(model=model.__name__):
-                model_admin = admin.site.get_model_admin(model)
-                self.assertIsNone(model_admin.object_history_template)
-
-    def test_user_admin_uses_global_history_template(self):
-        model_admin = admin.site.get_model_admin(get_user_model())
-        self.assertIsNone(model_admin.object_history_template)
-
-    def test_unrelated_admin_uses_default_history_resolution(self):
-        model_admin = admin.ModelAdmin(
-            Food,
-            admin.site,
-        )
-
-        self.assertIsNone(model_admin.object_history_template)
+                self.assertIsNone(admin.site.get_model_admin(model).object_history_template)

@@ -16,20 +16,9 @@ from food.models import Holiday, Menu
 @override_settings(TIME_ZONE='Asia/Tehran', USE_TZ=True)
 class JalaliAdminFieldTests(SimpleTestCase):
     def test_date_parse(self):
-        field = JalaliDateField()
-
-        self.assertEqual(
-            field.clean('1405/09/20'),
-            date(2026, 12, 11),
-        )
-
-    def test_persian_date_digits(self):
-        field = JalaliDateField()
-
-        self.assertEqual(
-            field.clean('۱۴۰۵/۰۹/۲۰'),
-            date(2026, 12, 11),
-        )
+        for value in ('1405/09/20', '۱۴۰۵/۰۹/۲۰'):
+            with self.subTest(value=value):
+                self.assertEqual(JalaliDateField().clean(value), date(2026, 12, 11))
 
     def test_date_prepare_value(self):
         field = JalaliDateField()

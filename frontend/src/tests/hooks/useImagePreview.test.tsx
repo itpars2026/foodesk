@@ -109,13 +109,9 @@ describe('Shared image preview lifecycle', () => {
 
     expect(result.current.file).toBe(firstFile)
 
-    expect(result.current.preview).toBe(
-      'blob:test-image-1',
-    )
+    expect(result.current.preview).toBe('blob:test-image-1')
 
-    expect(createObjectURL).toHaveBeenCalledWith(
-      firstFile,
-    )
+    expect(createObjectURL).toHaveBeenCalledWith(firstFile)
 
     console.info('IMAGE_PREVIEW_FILE_PRESERVED=SUCCESS')
   })
@@ -133,15 +129,11 @@ describe('Shared image preview lifecycle', () => {
 
     expect(result.current.file).toBe(secondFile)
 
-    expect(result.current.preview).toBe(
-      'blob:test-image-2',
-    )
+    expect(result.current.preview).toBe('blob:test-image-2')
 
     expect(revokeObjectURL).toHaveBeenCalledTimes(1)
 
-    expect(revokeObjectURL).toHaveBeenCalledWith(
-      'blob:test-image-1',
-    )
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:test-image-1')
 
     console.info('IMAGE_PREVIEW_REPLACEMENT_CLEANUP=SUCCESS')
   })
@@ -155,9 +147,7 @@ describe('Shared image preview lifecycle', () => {
       result.current.selectImage(firstFile)
     })
 
-    expect(result.current.preview).toBe(
-      'blob:test-image-3',
-    )
+    expect(result.current.preview).toBe('blob:test-image-3')
 
     expect(revokeObjectURL.mock.calls).toEqual([
       ['blob:test-image-1'],
@@ -168,8 +158,7 @@ describe('Shared image preview lifecycle', () => {
   })
 
   it('clears the file and preview without duplicate cleanup', () => {
-    const { result, unmount } =
-      renderHook(useImagePreview)
+    const { result, unmount } = renderHook(useImagePreview)
 
     act(() => {
       result.current.selectImage(firstFile)
@@ -193,8 +182,7 @@ describe('Shared image preview lifecycle', () => {
   })
 
   it('releases the current URL on unmount', () => {
-    const { result, unmount } =
-      renderHook(useImagePreview)
+    const { result, unmount } = renderHook(useImagePreview)
 
     act(() => {
       result.current.selectImage(firstFile)
@@ -249,9 +237,7 @@ describe('Shared image preview lifecycle', () => {
       result.current.selectImage(firstFile)
     })
 
-    expect(result.current.preview).toBe(
-      'blob:test-image-1',
-    )
+    expect(result.current.preview).toBe('blob:test-image-1')
 
     expect(revokeObjectURL).not.toHaveBeenCalled()
 

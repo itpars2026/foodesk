@@ -843,8 +843,9 @@ class MonthlyPricingBulkPersistenceTests(TestCase):
 
 
 class MonthlyReservationPricingTests(TestCase):
-    def setUp(self):
-        self.actor = get_user_model().objects.create_user(
+    @classmethod
+    def setUpTestData(cls):
+        cls.actor = get_user_model().objects.create_user(
             username='reservation-pricing-admin',
             password='test-only-password',
             is_superuser=True,
@@ -852,40 +853,40 @@ class MonthlyReservationPricingTests(TestCase):
             must_change_password=False,
         )
 
-        self.food = Food.objects.create(
+        cls.food = Food.objects.create(
             name='Monthly reservation food',
             price=100000,
             container_price=10000,
         )
 
-        self.side = Side.objects.create(
+        cls.side = Side.objects.create(
             name='Monthly reservation side',
             price=10000,
         )
 
-        self.drink = Drink.objects.create(
+        cls.drink = Drink.objects.create(
             name='Monthly reservation drink',
             price=5000,
         )
 
-        self.category = MenuCategory.objects.create(
+        cls.category = MenuCategory.objects.create(
             name='Monthly reservation category',
             slug='monthly-reservation-category',
         )
 
-        self.azar_menu = Menu.objects.create(
+        cls.azar_menu = Menu.objects.create(
             date=date(2026, 12, 21),
-            food=self.food,
-            category=self.category,
+            food=cls.food,
+            category=cls.category,
         )
 
-        self.dey_menu = Menu.objects.create(
+        cls.dey_menu = Menu.objects.create(
             date=date(2026, 12, 22),
-            food=self.food,
-            category=self.category,
+            food=cls.food,
+            category=cls.category,
         )
 
-        self.azar = self.create_period(
+        cls.azar = cls.create_period(
             month=9,
             food_price=150000,
             container_price=10000,
@@ -893,7 +894,7 @@ class MonthlyReservationPricingTests(TestCase):
             drink_price=10000,
         )
 
-        self.dey = self.create_period(
+        cls.dey = cls.create_period(
             month=10,
             food_price=180000,
             container_price=15000,
@@ -901,8 +902,9 @@ class MonthlyReservationPricingTests(TestCase):
             drink_price=12000,
         )
 
+    @classmethod
     def create_period(
-        self,
+        cls,
         *,
         month,
         food_price,
@@ -914,28 +916,28 @@ class MonthlyReservationPricingTests(TestCase):
         period = MonthlyPricingService.create_period(
             year=1405,
             month=month,
-            actor=self.actor,
+            actor=cls.actor,
         )
 
         MonthlyPricingService.set_prices(
             period_id=period.pk,
-            actor=self.actor,
+            actor=cls.actor,
             foods=[
                 {
-                    'food_id': self.food.pk,
+                    'food_id': cls.food.pk,
                     'price': food_price,
                     'container_price': container_price,
                 },
             ],
             sides=[
                 {
-                    'side_id': self.side.pk,
+                    'side_id': cls.side.pk,
                     'price': side_price,
                 },
             ],
             drinks=[
                 {
-                    'drink_id': self.drink.pk,
+                    'drink_id': cls.drink.pk,
                     'price': drink_price,
                 },
             ],
@@ -944,7 +946,7 @@ class MonthlyReservationPricingTests(TestCase):
         if locked:
             period = MonthlyPricingService.lock_period(
                 period_id=period.pk,
-                actor=self.actor,
+                actor=cls.actor,
             )
 
         return period
@@ -1558,84 +1560,34 @@ class MonthlyReservationPricingTests(TestCase):
         self.assertTrue(before.is_current)
         self.assertTrue(before.is_sealed)
 
-    def test_food_quantity_outside_storage_range_is_rejected(self):
+    def test_quantities_outside_storage_range_are_rejected(self):
         from food.services.reservations import ReservationService
 
         self.prepare_reservation_context()
 
-        for quantity in (0, -1, 32768, True, 1.5):
-            with self.subTest(quantity=quantity):
-                with self.assertRaises(ValidationError) as caught:
-                    ReservationService.create(
-                        self.employee,
-                        [
-                            self.reservation_row(
-                                self.azar_menu,
-                                food_quantity=quantity,
-                            ),
-                        ],
-                        cutoff_hour=10,
-                    )
+        for field, product_key, product, first_invalid in (
+            ('food_quantity', None, None, 32768),
+            ('sides', 'side', self.side, 2147483648),
+            ('drinks', 'drink', self.drink, 2147483648),
+        ):
+            for quantity in (0, -1, first_invalid, True, 1.5):
+                with self.subTest(field=field, quantity=quantity):
+                    if product_key is None:
+                        values = {'food_quantity': quantity}
+                    else:
+                        values = {
+                            field: [{product_key: product, 'quantity': quantity}],
+                        }
 
-                self.assertIn(
-                    'food_quantity',
-                    caught.exception.detail,
-                )
-                self.assert_no_reservation_history()
+                    with self.assertRaises(ValidationError) as caught:
+                        ReservationService.create(
+                            self.employee,
+                            [self.reservation_row(self.azar_menu, **values)],
+                            cutoff_hour=10,
+                        )
 
-    def test_side_quantity_outside_storage_range_is_rejected(self):
-        from food.services.reservations import ReservationService
-
-        self.prepare_reservation_context()
-
-        for quantity in (0, -1, 2147483648, True, 1.5):
-            with self.subTest(quantity=quantity):
-                with self.assertRaises(ValidationError) as caught:
-                    ReservationService.create(
-                        self.employee,
-                        [
-                            self.reservation_row(
-                                self.azar_menu,
-                                sides=[
-                                    {
-                                        'side': self.side,
-                                        'quantity': quantity,
-                                    },
-                                ],
-                            ),
-                        ],
-                        cutoff_hour=10,
-                    )
-
-                self.assertIn('sides', caught.exception.detail)
-                self.assert_no_reservation_history()
-
-    def test_drink_quantity_outside_storage_range_is_rejected(self):
-        from food.services.reservations import ReservationService
-
-        self.prepare_reservation_context()
-
-        for quantity in (0, -1, 2147483648, True, 1.5):
-            with self.subTest(quantity=quantity):
-                with self.assertRaises(ValidationError) as caught:
-                    ReservationService.create(
-                        self.employee,
-                        [
-                            self.reservation_row(
-                                self.azar_menu,
-                                drinks=[
-                                    {
-                                        'drink': self.drink,
-                                        'quantity': quantity,
-                                    },
-                                ],
-                            ),
-                        ],
-                        cutoff_hour=10,
-                    )
-
-                self.assertIn('drinks', caught.exception.detail)
-                self.assert_no_reservation_history()
+                    self.assertIn(field, caught.exception.detail)
+                    self.assert_no_reservation_history()
 
     def monthly_pricing_response(
         self,
@@ -1928,12 +1880,9 @@ class MonthlyReservationPricingTests(TestCase):
 
 
 class MonthlyPricingManagementAPITests(TestCase):
-    def setUp(self):
-        from rest_framework.test import APIClient
-
-        self.client = APIClient()
-
-        self.actor = get_user_model().objects.create_user(
+    @classmethod
+    def setUpTestData(cls):
+        cls.actor = get_user_model().objects.create_user(
             username='pricing-management-admin',
             password='test-password',
             is_superuser=True,
@@ -1941,34 +1890,38 @@ class MonthlyPricingManagementAPITests(TestCase):
             must_change_password=False,
         )
 
-        self.employee = get_user_model().objects.create_user(
+        cls.employee = get_user_model().objects.create_user(
             username='pricing-management-employee',
             password='test-password',
             must_change_password=False,
         )
 
-        self.food = Food.objects.create(
+        cls.food = Food.objects.create(
             name='Management test food',
             price=150000,
             container_price=10000,
         )
 
-        self.side = Side.objects.create(
+        cls.side = Side.objects.create(
             name='Management test side',
             price=20000,
         )
 
-        self.drink = Drink.objects.create(
+        cls.drink = Drink.objects.create(
             name='Management test drink',
             price=10000,
         )
 
-        self.period = MonthlyPricingService.create_period(
+        cls.period = MonthlyPricingService.create_period(
             year=1405,
             month=9,
-            actor=self.actor,
+            actor=cls.actor,
         )
 
+    def setUp(self):
+        from rest_framework.test import APIClient
+
+        self.client = APIClient()
         self.client.force_authenticate(user=self.actor)
 
     @staticmethod

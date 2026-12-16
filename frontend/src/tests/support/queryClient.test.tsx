@@ -45,87 +45,33 @@ function createProbe() {
 }
 
 describe('Shared test render infrastructure', () => {
-  it('preserves the query client across rerenders', () => {
+  it('preserves the query client, cached data and active session across rerenders', async () => {
     const probe = createProbe()
     const { Probe } = probe
-
-    const view = renderWithQueryClient(
-      <Probe label="initial" />,
-    )
-
-    expect(probe.getClient()).toBe(
-      view.queryClient,
-    )
-
-    view.rerender(
-      <Probe label="updated" />,
-    )
-
-    expect(
-      screen.getByText('updated'),
-    ).toBeInTheDocument()
-
-    expect(probe.getClient()).toBe(
-      view.queryClient,
-    )
-
-    console.info('TEST_RENDER_QUERY_CLIENT_PRESERVED=SUCCESS')
-  })
-
-  it('preserves the active session scope across rerenders', async () => {
-    const probe = createProbe()
-    const { Probe } = probe
-
-    const view = renderWithQueryClient(
-      <Probe label="initial" />,
-    )
-
+    const view = renderWithQueryClient(<Probe label="initial" />)
     const original = probe.getScope()
+    const key = ['render-support-probe']
+    const cached = { value: 42 }
 
+    expect(probe.getClient()).toBe(view.queryClient)
     expect(original).toBe(view.mutationScope)
+    view.queryClient.setQueryData(key, cached)
 
-    view.rerender(
-      <Probe label="updated" />,
-    )
+    view.rerender(<Probe label="updated" />)
+
+    expect(screen.getByText('updated')).toBeInTheDocument()
+    expect(probe.getClient()).toBe(view.queryClient)
+    expect(probe.getClient().getQueryData(key)).toEqual(cached)
 
     await act(async () => {
       await Promise.resolve()
     })
 
     expect(probe.getScope()).toBe(original)
-
     expect(original.isActive()).toBe(true)
 
+    console.info('TEST_RENDER_QUERY_CLIENT_PRESERVED=SUCCESS')
     console.info('TEST_RENDER_SESSION_PRESERVED=SUCCESS')
-  })
-
-  it('retains cached data during rerender', () => {
-    const probe = createProbe()
-    const { Probe } = probe
-
-    const view = renderWithQueryClient(
-      <Probe label="initial" />,
-    )
-
-    const key = ['render-support-probe']
-
-    const cached = {
-      value: 42,
-    }
-
-    view.queryClient.setQueryData(
-      key,
-      cached,
-    )
-
-    view.rerender(
-      <Probe label="updated" />,
-    )
-
-    expect(
-      probe.getClient().getQueryData(key),
-    ).toEqual(cached)
-
     console.info('TEST_RENDER_CACHE_PRESERVED=SUCCESS')
   })
 
