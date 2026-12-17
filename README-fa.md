@@ -12,72 +12,11 @@
 - **زیرساخت:** Docker Compose، Docker Secrets، Volumeهای پایدار و Reverse Proxy مبتنی بر Nginx
 - **تقویم:** ورودی تاریخ شمسی و خروجی Excel با تاریخ شمسی؛ تاریخ‌های Query در API در مسیرهای مشخص‌شده با قالب `YYYY-MM-DD` هستند
 
-## محیط‌های Docker
+## محیط‌ها و شروع سریع
 
-مخزن Foodesk دو پیکربندی Compose برای توسعه و Production دارد. **هر دو را روی یک Docker Engine اجرا نکنید**؛ زیرا نام پروژه Compose (`food-reservation`) و نام کانتینرها یکسان است.
+ابتدا [نصب قابل انتقال Production](docs/fa/production.md)، [توسعه ایزوله](docs/fa/development.md)، [راه‌اندازی مستقل Staging](docs/fa/staging.md) و [هر دو لایه Nginx](docs/fa/nginx.md) را بخوانید. Compose توسعه و Production نام‌های ثابت مشترک دارند و نباید روی یک Docker Engine اجرا شوند. Production شامل PostgreSQL، Django، Redis، Celery، Nginx فرانت و سرویس Migration است. محیط Staging داده و اعتبارنامه مستقل دارد. پیش از ایجاد نقش‌ها و اجرای Migration، سامانه تازه را راه‌اندازی نکنید. تفکیک نقش‌های دیتابیس در نصب موجود انجام شده است.
 
-| فایل Compose | محیط | Django | Frontend |
-|---|---|---|---|
-| `docker-compose.yml` | Production | Gunicorn و تنظیمات Production | Nginx و خروجی Buildشده Vite |
-| `docker-compose.dev.yml` | Development | `runserver` و تنظیمات Development | سرور توسعه Vite |
-
-### محیط Staging
-
-محیط Staging در مسیر `/opt/food-staging` با نام پروژه
-`food-staging`، شبکه‌ها، Volumeها و اطلاعات اتصال مستقل
-به PostgreSQL اجرا می‌شود.
-
-سرویس مستقل `migrator` مسئول اجرای Migration است.
-نقش Runtime مجوز تغییر ساختار دیتابیس را ندارد.
-
-برای اطلاعات بیشتر به
-[مستند استقرار Staging](docs/staging-deployment.md)
-و [امنیت پایگاه داده](docs/database-security.md)
-مراجعه کنید.
-
-### راه‌اندازی Production
-
-در محیط عملیاتی، PostgreSQL 17، Backend جنگو و Frontend مبتنی بر Nginx اجرا می‌شوند. Reverse Proxy مستقلی در `/opt/nginx` ارتباط HTTPS را برقرار می‌کند و از طریق شبکه `shared_net` درخواست‌ها را به Frontend با نام `food-frontend` می‌فرستد.
-
-۱. فایل‌های `secrets/django_secret_key.txt` و `secrets/postgres_password.txt` را بر اساس فایل‌های نمونه ایجاد کنید و مقادیر واقعی را وارد Git نکنید.
-۲. فایل `.env` را برای دامنه عملیاتی، میزبان‌های مجاز، مبادی مورداعتماد CSRF و مشخصات پایگاه داده تنظیم کنید.
-۳. وجود شبکه خارجی `shared_net` و پوشه `/opt/food/media` را روی سرور بررسی کنید.
-۴. پیش از تغییرات مهم یا Migration، از پایگاه داده پشتیبان معتبر تهیه کنید.
-۵. از مسیر `/opt/food` و با فایل Compose اصلی، سرویس‌ها را اجرا کنید:
-
-```bash
-docker network inspect shared_net >/dev/null 2>&1 || docker network create shared_net
-mkdir -p /opt/food/media
-docker compose up -d --build
-docker compose exec -T backend python manage.py migrate --check
-docker compose ps
-```
-
-دستورات بالا فرایند کامل اجرای Migration نیستند.
-اگر Migration اعمال‌نشده وجود دارد، عملیات را متوقف کرده
-و مطابق برنامه استقرار تأییدشده و پس از تهیه Backup معتبر
-اقدام کنید. نصب اولیه نیازمند اجرای صریح Migration است.
-
-تفکیک نقش‌های PostgreSQL در Production هنوز انجام نشده است.
-
-Migration در هنگام Build ایمیج اجرا نمی‌شود. Backend هنگام راه‌اندازی `collectstatic` را اجرا می‌کند. کانتینر Production فرانت‌اند ابزارهای توسعه Node.js و pnpm را ندارد.
-
-### توسعه محلی ایزوله
-
-از Docker Engine یا میزبان جداگانه استفاده کنید و Secrets، شبکه و مسیر Media را متناسب تنظیم کنید. در صورت لزوم مسیر مطلق `/opt/food/media` را در Compose توسعه تغییر دهید.
-
-```bash
-docker compose -f docker-compose.dev.yml up -d --build
-docker compose -f docker-compose.dev.yml exec -T backend python manage.py migrate
-```
-
-| سرویس توسعه | آدرس |
-|---|---|
-| Frontend مبتنی بر Vite | `http://localhost:5173` |
-| Backend جنگو | `http://localhost:8000` |
-| بررسی سلامت | `http://localhost:8000/api/v1/health` |
-
-در محیط توسعه، Vite درخواست‌های API را به Django هدایت می‌کند.
+برای راه‌اندازی با Agent از [AGENTS.md](AGENTS.md) و [پرامپت فارسی](PROMPT_FOR_AI_AGENT-fa.md) استفاده کنید. فایل‌های `deploy/` نمونه هستند و تنظیمات محیط فعال را تغییر نمی‌دهند.
 
 ## احراز هویت، نقش‌ها و API
 
@@ -167,7 +106,7 @@ docker compose exec -T backend python manage.py import_monthly_menu sample_data/
 DOCKER_COMPOSE_RESERVATION_CUTOFF_HOUR=10
 ```
 
-Docker Compose این متغیر را به `RESERVATION_CUTOFF_HOUR` داخل Backend تبدیل می‌کند. مقدار باید عدد صحیح بین **۰ تا ۲۳** باشد. مهلت رزرو در ساعت تعیین‌شده **آخرین روز کاری پیش از تاریخ سرو غذا** و با منطقه زمانی `Asia/Tehran` پایان می‌یابد. پنجشنبه روز کاری است؛ جمعه و تعطیلات رسمی تعریف‌شده روز غیرکاری هستند. در حالت معمول، مهلت رزرو غذای شنبه پنجشنبه در ساعت تعیین‌شده است. برای اعمال تغییر ENV، کانتینر Backend باید با تنظیمات جدید بازایجاد شود.
+Docker Compose این متغیر را به `RESERVATION_CUTOFF_HOUR` داخل Backend تبدیل می‌کند. مقدار باید عدد صحیح بین **۰ تا ۲۳** باشد. مهلت رزرو در ساعت تعیین‌شده **آخرین روز کاری پیش از تاریخ سرو غذا** و با منطقه زمانی `Asia/Tehran` پایان می‌یابد. پنجشنبه روز کاری است؛ جمعه و تعطیلات رسمی تعریف‌شده روز غیرکاری هستند. در حالت معمول، مهلت رزرو غذای شنبه پنجشنبه در ساعت تعیین‌شده است. برای اعمال ENV، تنظیمات Backend و Celery در استقرار تأییدشده به‌روزرسانی شوند.
 
 ### قابلیت سوبسید ماهانه
 
@@ -190,11 +129,11 @@ Docker Compose این متغیرها را با نام‌های
 - مهلت انتخاب سوبسید روز بیستم ماه شمسی ساعت ۱۰ صبح
   به وقت تهران است؛ حتی در روزهای تعطیل.
 
-برای اعمال تغییر، کانتینر Backend باید بازایجاد شود.
+برای اعمال تغییر، محیط Backend و Celery در استقرار تأییدشده به‌روزرسانی شود.
 نیازی به Build مجدد Image نیست. برای مشاهده مقدار جدید،
 صفحه Frontend را Refresh کنید.
 
-Compose فایل‌های `secrets/django_secret_key.txt` و `secrets/postgres_password.txt` را در مسیر `/run/secrets` کانتینرهای مرتبط Mount می‌کند. این فایل‌ها باید محافظت و از Git خارج شوند. Docker Secrets در این تنظیمات به معنی رمزگذاری فایل منبع روی دیسک نیست.
+Production شش فایل Secret دارد: کلید Django، رمز مدیر دیتابیس، Runtime، Migrator، رمز Redis و ACL. جزئیات در [تنظیمات](docs/fa/configuration.md) آمده است. این فایل‌ها باید محافظت و از Git خارج شوند. Docker Secrets در این تنظیمات به معنی رمزگذاری فایل منبع روی دیسک نیست.
 
 ## تست و کیفیت کد
 
@@ -243,19 +182,22 @@ HTML برنامه دارای `noindex, nofollow` است و `/robots.txt` بای�
 ## مستندات تخصصی
 
 - [امنیت پایگاه داده](docs/database-security.md)
-- [استقرار Staging](docs/staging-deployment.md)
+- [استقرار Staging](docs/fa/staging.md)
 - [پشتیبان‌گیری و بازیابی](docs/backup-restore.md)
 - [مدیریت تعطیلی سازمانی](docs/holiday-management.md)
 
-## آخرین نتایج آزمون محلی
 
-تاریخ ثبت: ۱۴ آذر ۱۴۰۵
+## راهنمای عملیاتی قابل انتقال
 
-- Backend: تعداد ۲۸۴ تست موفق.
-- Frontend: تعداد ۱۶۳ تست موفق.
-- CI/CD: تعداد ۸ تست یکپارچگی و E2E شبیه‌سازی‌شده موفق.
-- Build نسخه عملیاتی Frontend: موفق.
-- اعتبارسنجی سخت‌گیرانه OpenAPI: موفق.
-
-آزمایش بازیابی دیتابیس Staging و اجرای Migration با نقش محدود
-در محیط Recovery موفق بود. استقرار نسخه جدید در Staging باقی مانده است.
+- [architecture](docs/fa/architecture.md)
+- [development](docs/fa/development.md)
+- [production](docs/fa/production.md)
+- [staging](docs/fa/staging.md)
+- [nginx](docs/fa/nginx.md)
+- [configuration](docs/fa/configuration.md)
+- [database](docs/fa/database.md)
+- [backup-restore](docs/fa/backup-restore.md)
+- [ci-cd](docs/fa/ci-cd.md)
+- [security](docs/fa/security.md)
+- [troubleshooting](docs/fa/troubleshooting.md)
+- [portability](docs/fa/portability.md)

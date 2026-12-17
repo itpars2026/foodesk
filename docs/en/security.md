@@ -1,0 +1,3 @@
+# Security
+
+Restrict SSH/firewall, maintain OS and pinned dependencies, keep DB/Redis on internal or unpublished networks, use separate secrets for each environment. Edge must be the only public ingress; untrusted clients must not set trusted proxy headers. TLS SAN coverage for all configured hostnames, secure cookies, correct CSRF origins, no credential logging. Basic Auth protects Staging but is not a replacement for Django permissions. Never expose employee records, national identifiers, imports, raw env files, registry tokens, TLS private keys or backups. Review admin roles and financial access. Do not treat noindex as access control. Use encrypted backups and test recovery. Never disable role isolation or security checks to make deploy succeed.

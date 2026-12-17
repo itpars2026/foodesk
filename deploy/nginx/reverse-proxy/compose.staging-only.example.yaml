@@ -1,0 +1,21 @@
+name: nginx-proxy
+services:
+  nginx:
+    container_name: nginx-proxy
+    image: nginx:1.30.7-alpine
+    restart: unless-stopped
+    ports:
+    - 80:80
+    - 443:443
+    volumes:
+    - ./conf.d:/etc/nginx/conf.d:ro
+    - ./logs:/var/log/nginx
+    - ./acme-challenge:/var/www/acme-challenge:ro
+    - ./ssl:/etc/nginx/ssl:ro
+    - ./maintenance:/var/www/maintenance:ro
+    networks:
+    - staging_access_net
+networks:
+  staging_access_net:
+    external: true
+    name: food-staging_staging_access_net
