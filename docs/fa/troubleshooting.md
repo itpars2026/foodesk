@@ -1,0 +1,3 @@
+# عیب‌یابی
+
+ابتدا فقط خواندن: `docker compose ps`، `docker compose config --services`، `docker compose logs --tail=100 backend celery redis` (حذف داده حساس) و `docker compose exec -T backend python manage.py migrate --check`. در Edge: `docker compose exec nginx nginx -t` و بررسی شبکه و alias. 502: سلامت فرانت/بک‌اند و شبکه. 403 CSRF: Origin، HTTPS و Cookie. 413: مسیر دقیق Import با 6m در هر دو Nginx. 503: Flag/Status و HTML یا JSON و Guard؛ Guard حذف نشود. صفحه سفید: SSI، مسیر Asset، Service Worker و CDN؛ API و HTML کش نشوند. Worker: ACL، خوانایی رمز و شبکه Task؛ صف پاک نشود. 401 استیجینگ بدون Basic Auth طبیعی؛ SAN و سلامت Loopback بررسی. خطای Migration: توقف و بازیابی تأییدشده. down -v، prune گسترده، reset اجباری و Restore خودکار ممنوع.

@@ -1,0 +1,20 @@
+server {
+    listen 80;
+    server_name @APP_DOMAIN@ @APP_WWW_DOMAIN@;
+    location ^~ /.well-known/acme-challenge/ {
+        alias /var/www/acme-challenge/;
+        default_type text/plain;
+        access_log off;
+    }
+    location / { return 503; }
+}
+server {
+    listen 80;
+    server_name @STAGING_DOMAIN@ @STAGING_WWW_DOMAIN@;
+    location ^~ /.well-known/acme-challenge/ {
+        alias /var/www/acme-challenge/;
+        default_type text/plain;
+        access_log off;
+    }
+    location / { return 503; }
+}

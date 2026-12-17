@@ -12,69 +12,11 @@
 - **Infrastructure:** Docker Compose, Docker secrets, persistent volumes, Nginx reverse proxy
 - **Calendar:** Jalali-facing date inputs and Excel reporting; API query dates use `YYYY-MM-DD` where specified
 
-## Docker environments
+## Environments and quick start
 
-The repository provides two Compose configurations. **Do not run both on the same Docker Engine:** they use the same Compose project name (`food-reservation`) and fixed container names.
+Read [portable deployment](docs/en/production.md), [isolated development](docs/en/development.md), [independent Staging setup](docs/en/staging.md) and [both Nginx layers](docs/en/nginx.md) before starting. Production and development Compose files share fixed names; never run both on one Docker Engine. Production includes PostgreSQL, Django, Redis, Celery, Frontend Nginx and a migration-profile service. Staging uses independent data and credentials. Do not start a fresh production stack before creating roles and applying migrations. Production runtime and migrator roles are already separated on the documented existing installation.
 
-| Compose file | Environment | Django | Frontend |
-|---|---|---|---|
-| `docker-compose.yml` | Production | Gunicorn, production settings | Nginx, prebuilt Vite assets |
-| `docker-compose.dev.yml` | Development | `runserver`, development settings | Vite development server |
-
-### Staging environment
-
-Staging runs independently under `/opt/food-staging` with
-Compose project `food-staging`, separate networks and volumes,
-and dedicated PostgreSQL credentials.
-
-Staging includes an on-demand `migrator` service.
-The application runtime does not have schema migration privileges.
-
-See [Staging deployment](docs/staging-deployment.md)
-and [Database security](docs/database-security.md).
-
-### Production setup
-
-The deployed topology uses PostgreSQL 17, the Django backend, and the Nginx frontend. A **separate** reverse proxy under `/opt/nginx` terminates HTTPS and routes traffic over `shared_net` to the frontend (`food-frontend`).
-
-1. Create `secrets/django_secret_key.txt` and `secrets/postgres_password.txt` from the example files. Keep real secrets out of Git.
-2. Configure `.env` for the production domain, allowed hosts, trusted CSRF origins, and database name/user.
-3. Ensure the external `shared_net` Docker network and the host media directory `/opt/food/media` exist.
-4. Back up the production database before significant updates or migrations.
-5. Deploy from `/opt/food` using the production Compose file:
-
-```bash
-docker network inspect shared_net >/dev/null 2>&1 || docker network create shared_net
-mkdir -p /opt/food/media
-docker compose up -d --build
-docker compose exec -T backend python manage.py migrate --check
-docker compose ps
-```
-
-The production commands above are not a complete migration procedure.
-If migrations are pending, stop and follow an approved deployment plan
-with a verified backup. Fresh installations require explicit migration.
-
-Production database role separation is still pending.
-
-Migrations are **not** run during image build. The backend runs `collectstatic` on container startup. The production frontend does not contain the Node.js/pnpm development tooling.
-
-### Isolated local development
-
-Use a separate Docker Engine/host, with appropriate local secrets, network configuration, and media path. Adjust the absolute `/opt/food/media` bind path in the development Compose file if needed.
-
-```bash
-docker compose -f docker-compose.dev.yml up -d --build
-docker compose -f docker-compose.dev.yml exec -T backend python manage.py migrate
-```
-
-| Development service | URL |
-|---|---|
-| Vite frontend | `http://localhost:5173` |
-| Django backend | `http://localhost:8000` |
-| Health | `http://localhost:8000/api/v1/health` |
-
-Vite proxies API requests to Django in development.
+For an AI-assisted installation use [AGENTS.md](AGENTS.md) and [agent prompt](PROMPT_FOR_AI_AGENT.md). The templates in `deploy/` are examples, not changes to the running deployment.
 
 ## Authentication, roles and API
 
@@ -163,7 +105,7 @@ Reservation cutoff configuration:
 DOCKER_COMPOSE_RESERVATION_CUTOFF_HOUR=10
 ```
 
-Compose maps this variable to the backend's `RESERVATION_CUTOFF_HOUR`. It must be an integer from **0 through 23**. Reservations close at the configured hour on the **last working day before** the service date in the `Asia/Tehran` time zone. Thursday is a working day; Friday and configured official holidays are non-working days. The normal Saturday reservation deadline is Thursday at the configured cutoff hour. Recreate the backend container after changing its environment.
+Compose maps this variable to the backend's `RESERVATION_CUTOFF_HOUR`. It must be an integer from **0 through 23**. Reservations close at the configured hour on the **last working day before** the service date in the `Asia/Tehran` time zone. Thursday is a working day; Friday and configured official holidays are non-working days. The normal Saturday reservation deadline is Thursday at the configured cutoff hour. Apply environment changes to backend and Celery through an approved deployment.
 
 ### Monthly subsidy feature flag
 
@@ -184,11 +126,10 @@ Docker Compose passes these values to Django as
 - The subsidy selection deadline is the 20th day of each
   Jalali month at 10:00 Asia/Tehran, including holidays.
 
-Changing the flag requires recreating the backend container,
-not rebuilding the image. Refresh the frontend page after
+Changing the flag requires updating the backend and Celery environment through an approved deployment, not rebuilding the image. Refresh the frontend page after
 changing the flag.
 
-Compose mounts `secrets/django_secret_key.txt` and `secrets/postgres_password.txt` under `/run/secrets` in relevant containers. These files must be protected and excluded from Git. Docker Compose secrets do **not** encrypt their source files at rest.
+Production uses six secret files: Django key, database admin/runtime/migrator passwords, Redis password and Redis ACL. See [configuration](docs/en/configuration.md). These files must be protected and excluded from Git. Docker Compose secrets do **not** encrypt their source files at rest.
 
 ## Quality checks
 
@@ -237,19 +178,22 @@ The initial HTML `<title>` is currently static; React updates the browser tab ti
 ## Technical documentation
 
 - [Database security](docs/database-security.md)
-- [Staging deployment](docs/staging-deployment.md)
+- [Staging deployment](docs/en/staging.md)
 - [Backup and recovery](docs/backup-restore.md)
 - [Holiday management](docs/holiday-management.md)
 
-## Latest local verification
 
-Recorded on 2026-12-05:
+## Portable operations handbook
 
-- Backend: 284 tests passed.
-- Frontend: 163 tests passed.
-- CI/CD integration and simulated E2E: 8 tests passed.
-- Production frontend build: passed.
-- Strict OpenAPI validation: passed.
-
-Isolated Staging database recovery and restricted-role migration
-rehearsal passed. Candidate Staging deployment remains pending.
+- [architecture](docs/en/architecture.md)
+- [development](docs/en/development.md)
+- [production](docs/en/production.md)
+- [staging](docs/en/staging.md)
+- [nginx](docs/en/nginx.md)
+- [configuration](docs/en/configuration.md)
+- [database](docs/en/database.md)
+- [backup-restore](docs/en/backup-restore.md)
+- [ci-cd](docs/en/ci-cd.md)
+- [security](docs/en/security.md)
+- [troubleshooting](docs/en/troubleshooting.md)
+- [portability](docs/en/portability.md)

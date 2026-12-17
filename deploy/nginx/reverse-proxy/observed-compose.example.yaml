@@ -1,0 +1,26 @@
+# Semantic transcription of the supplied host Compose.
+name: nginx-proxy
+services:
+  nginx:
+    container_name: nginx-proxy
+    image: nginx:1.30.7-alpine
+    restart: unless-stopped
+    ports:
+    - 80:80
+    - 443:443
+    volumes:
+    - /opt/nginx/conf.d/default.conf:/etc/nginx/conf.d/default.conf:ro
+    - /opt/nginx/logs:/var/log/nginx
+    - /opt/nginx/acme-challenge:/var/www/acme-challenge:ro
+    - /opt/nginx/ssl:/etc/nginx/ssl:ro
+    - /opt/nginx/maintenance:/var/www/maintenance:ro
+    networks:
+    - shared_net
+    - staging_access_net
+networks:
+  shared_net:
+    external: true
+    name: shared_net
+  staging_access_net:
+    external: true
+    name: food-staging_staging_access_net
